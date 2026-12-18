@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Form Doldur
 // @namespace    local.atv.form
-// @version      3.4.6
+// @version      3.4.7
 // @description  Hasta kayıt ekranında pencere kapatma kodunu GitHub'dan yükler.
 // @match        *://hbys.aydinism.gov.tr/hbys-web/desktop/desktop.html*
 // @updateURL    none
@@ -241,6 +241,7 @@
     const on = !GM_getValue('form-doldur:auto-match', true);
     GM_setValue('form-doldur:auto-match', on);
     generation++;
+    if (!on) waiting.length = 0;
     notice(on ? 'Açık' : 'Kapalı');
   });
 
@@ -258,6 +259,61 @@
     });
   }
   const blocked = doc => all(doc, '.x-message-box,[role=alertdialog],[aria-modal=true],.x-mask,.x-mask-msg').length > 0;
+  // EXE tek başvuru tutar. Bekleyen numaralar sadece bu sekmenin belleğindedir.
+  const waiting = [];
+  let sending = false;
+  async function flush() {
+    if (sending || manual || !waiting.length) return;
+    if (!enabledHere()) { waiting.length = 0; return; }
+    sending = true;
+    const entry = waiting[0];
+    try {
+      if (Date.now() >= entry.until) {
+        waiting.shift();
+        notice('Sıradaki bildirimin süresi doldu · Elle kontrol et');
+        return;
+      }
+      const state = await call('status');
+      if (waiting[0] !== entry || manual || !enabledHere() || state.live || Date.now() >= entry.until) return;
+      await call('send', entry.number);
+      if (waiting[0] !== entry) return;
+      waiting.shift();
+      notice('İşlem No gönderildi' + (waiting.length ? ' · Bekleyen ' + waiting.length : ''));
+    } catch (e) {
+      if (!entry.warned) notice('Gönderim bekliyor · ' + (typeof e === 'string' ? e : 'EXE bağlantısı'));
+      entry.warned = true;
+    } finally {
+      sending = false;
+    }
+  }
+  function enqueue(number) {
+    if (waiting.some(x => x.number === number)) return;
+    if (waiting.length >= 10) return notice('Sıra dolu · Bu başvuruyu elle kontrol et');
+    waiting.push({number, until: Date.now() + 180000});
+    notice('Gönderim sırasında · ' + waiting.length);
+    void flush();
+  }
+  setInterval(flush, 1400);
+
+  // Seçimden önceki ekran değişiklikleri, yenileme sırasında geçici olarak
+  // görüntülenen eski İşlem No ile doğru satırın karıştırılmasına yol açabilir.
+  function selected(doc) {
+    const rows = all(doc, '.x-grid-row-selected,.x-grid3-row-selected,.x-grid-item-selected')
+      .filter(row => {
+        const grid = row.closest('.x-grid,.x-grid-panel');
+        if (!grid) return false;
+        const columns = all(grid, '.x-column-header-text,[role=columnheader]').map(h => normalize(h.textContent));
+        return columns.includes('kabul') && columns.includes('sevktarihi');
+      });
+    return rows.length === 1 ? rows[0] : null;
+  }
+  function selectionStamp(row) {
+    return row ? [row, row.textContent] : [null, ''];
+  }
+  function sameRow(doc, stamp) {
+    const row = selected(doc);
+    return row === stamp[0] && (row?.textContent || '') === stamp[1];
+  }
   doctorSettings.beforeRegistrationSave = (doc, unit) => {
     const session = ++generation;
     if (!enabledHere() || manual) return;
@@ -297,8 +353,7 @@
             candidate = n;
             if (stable < 3) continue;
             if (field(false) !== encounter) throw 'Alan değişti · Gönderilmedi';
-            await call('send', n);
-            notice('İşlem No gönderildi');
+            enqueue(n);
             return;
           }
           notice('Kayıt doğrulanamadı · Gönderilmedi');
@@ -315,11 +370,24 @@
   let incoming;
   let running = false;
   let offline = false;
+  let lastInteraction = 0;
+  const observed = new WeakSet();
+  function observe(doc) {
+    if (observed.has(doc)) return;
+    observed.add(doc);
+    const mark = event => { if (event.isTrusted) lastInteraction = Date.now(); };
+    for (const type of ['keydown','pointerdown','input']) doc.addEventListener(type, mark, true);
+  }
+  function idle(doc) {
+    return !blocked(doc) && doctorSettings.matchScreenIdle(doc) &&
+      Date.now() - lastInteraction > 1400;
+  }
   async function listen() {
     if (running || manual || !enabledHere() || !doctorSettings.matchScreenIdle) return;
     let f;
     try { f = field(true); } catch { return; }
     const d = f.ownerDocument;
+    observe(d);
     const session = generation;
     const current = () => session === generation && !manual && enabledHere() && field(true) === f;
     running = true;
@@ -334,14 +402,23 @@
       }
       if (incoming?.id !== state.serial) incoming = {id: state.serial};
       const item = incoming;
-      if (item.done || blocked(d) || !doctorSettings.matchScreenIdle(d)) return;
+      if (item.done) return;
+      if (!idle(d)) {
+        if (!item.busy) notice('Bildirim var · Poliklinik ekranı bekleniyor');
+        item.busy = true;
+        return;
+      }
+      item.busy = false;
       if (!item.queried) {
         const buttons = all(d, '.x-btn,button,[role=button]').filter(e =>
           /^sorgula(\s*[[(]f\d+[)\]])?$/i.test(e.textContent.trim())).map(e => e.closest('.x-btn') || e);
         const unique = [...new Set(buttons)];
         item.queried = true;
+        item.before = selectionStamp(selected(d));
+        item.previous = f.value.trim();
         if (unique.length === 1 && !unique[0].closest('[disabled],.x-item-disabled,[aria-disabled=true]')) {
           unique[0].click();
+          item.clicked = true;
           notice('Sorgula tıklandı');
         } else notice('Sorgula’ya bas ve başvuruyu seç');
         return;
@@ -353,15 +430,41 @@
         item.prompted = true;
         return;
       }
+      const row = selected(d);
+      if (!row || (!sameRow(d, item.before) && item.previous === n && item.before[1] !== row.textContent)) {
+        if (!item.prompted) notice('Listeden ilgili başvuruyu seç');
+        item.prompted = true;
+        return;
+      }
       if (n === item.last) return;
-      await delay(450);
-      const ready = () => current() && f.value.trim() === n && !blocked(d) && doctorSettings.matchScreenIdle(d);
+      const stamp = selectionStamp(row);
+      await delay(600);
+      const ready = () => current() && f.value.trim() === n && sameRow(d, stamp) && idle(d);
       if (!ready()) return;
       const result = await call('check', n, item.id);
-      if (!ready() || result.serial !== item.id || !result.live) return;
+      if (result.serial !== item.id || !result.live) return;
+      if (!ready()) {
+        if (result.match) {
+          item.done = true;
+          notice('Seçim değişti · Eşleşme geçersiz');
+        }
+        return;
+      }
       item.last = n;
       item.done = result.match === true;
-      notice(item.done ? '🟢 Başvuru eşleşti' : 'Eşleşmedi · Başvuruyu kontrol et');
+      const prefix = item.clicked ? 'Sorgula tıklandı · ' : '';
+      notice(prefix + (item.done ? '🟢 Başvuru eşleşti' : 'Eşleşmedi · İlgili başvuruyu seç'));
+      if (item.done) {
+        const expires = Date.now() + 12000;
+        const check = setInterval(() => {
+          if (!panel.isConnected || Date.now() > expires || manual || session !== generation ||
+              !msg.textContent.includes('Başvuru eşleşti')) return clearInterval(check);
+          if (!f.isConnected || f.value.trim() !== n || !sameRow(d, stamp)) {
+            clearInterval(check);
+            panel.remove();
+          }
+        }, 200);
+      }
     } catch (error) {
       if (!offline) notice(typeof error === 'string' ? error : 'Bağlantıyı kontrol et');
       offline = true;
@@ -370,6 +473,10 @@
     }
   }
   setInterval(listen, 1200);
+  setTimeout(() => {
+    if (!GM_getValue('form-doldur:auto-match', true)) notice('Otomatik eşleme kapalı');
+    else if (!enabledHere()) notice('Yerel anahtar eksik · Otomatik eşleme kapalı');
+  }, 2500);
   async function manualTest(right) {
     if (manual) return;
     clearTimeout(hide);
@@ -448,7 +555,7 @@
               'Bu sayfa için form henüz hazırlanmadı');
             return;
           }
-          button.title = 'Yükleyici 3.4.6 · Uygulama ' + version[1] +
+          button.title = 'Yükleyici 3.4.7 · Uygulama ' + version[1] +
             ' · ' + ((Date.now() - start) / 1000).toFixed(1) + ' sn';
           status.remove();
         } catch (error) {
