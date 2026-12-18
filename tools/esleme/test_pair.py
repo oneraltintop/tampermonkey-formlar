@@ -224,3 +224,20 @@ with sync_playwright() as p:
     right.get_by_text("Başvuru eşleşti").wait_for(timeout=7000)
     assert right.evaluate("picks===1 && queries===1")
     print("Manual reload during interaction PASS")
+
+    # A reverted draft and filter-only changes must not latch the F5 guard.
+    right.evaluate("""() => {
+      window.oldDoc=true;
+      document.body.insertAdjacentHTML('beforeend','<div class=x-form-dirty><input type=search></div><textarea>initial</textarea>');
+    }""")
+    right.locator("input[type=search]").fill("filter")
+    right.locator("textarea").fill("draft")
+    right.locator("textarea").blur()
+    pending="0"
+    serial+=1
+    right.get_by_text("Form alanı değişti").wait_for(timeout=6500)
+    assert right.evaluate("oldDoc")
+    right.locator("textarea").fill("initial")
+    right.locator("textarea").blur()
+    right.wait_for_function("!window.oldDoc",timeout=6500)
+    print("Automatic reload after undo with dirty search filter PASS")
