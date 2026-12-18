@@ -1,4 +1,4 @@
-// Form Doldur uygulaması — sürüm 3.6.67
+// Form Doldur uygulaması — sürüm 3.6.68
 (() => {
   'use strict';
   if (!['http:', 'https:'].includes(location.protocol)) return;
@@ -218,7 +218,7 @@
   };
   const inspectFields = () => {
     document.getElementById('form-teknik-panel')?.remove();
-    const report = { version: '3.6.67', fields: [], saveButtons: [], choices: [], actions: [], tabs: [], editors: [], diagnosisStructure: [], dischargeStructure: [], supplyStructure: [], supplyChoices: [], headerBindings: [], diagnosisEditorStructure: [] };
+    const report = { version: '3.6.68', fields: [], saveButtons: [], choices: [], actions: [], tabs: [], editors: [], diagnosisStructure: [], dischargeStructure: [], supplyStructure: [], supplyChoices: [], headerBindings: [], diagnosisEditorStructure: [] };
     for (const { doc, path } of frameDocuments()) {
       report.headerBindings.push(...collectLinkBindings(doc, path));
       report.diagnosisEditorStructure.push(...collectDiagnosisEditorStructure(doc, path));
@@ -323,7 +323,7 @@
     panel.id = 'form-teknik-panel';
     panel.style.cssText = 'position:fixed;inset:10% 10%;z-index:2147483647;background:white;color:black;padding:20px;border:2px solid #333;box-shadow:0 4px 20px #0008;font:14px Arial;display:flex;flex-direction:column;gap:12px';
     const heading = document.createElement('strong');
-    heading.textContent = 'Alan tanıma raporu — 3.6.67';
+    heading.textContent = 'Alan tanıma raporu — 3.6.68';
     const note = document.createElement('div');
     note.textContent = 'Yalnızca hedef alanların teknik bilgileri. Alan değerleri ve hasta bilgileri rapora eklenmez. Rapor otomatik gönderilmez.';
     const output = document.createElement('textarea');
@@ -623,7 +623,7 @@
       saves[0].click();
       // Kaydet sonucunu HBYS gösterir; ek bilgi penceresi açma.
     } catch (error) {
-      alert('[3.6.67] ' + (saveClicked ? 'Kaydet işleminin sonucunu ekrandan kontrol et. ' : shortcutName + ' durdu: ') +
+      alert('[3.6.68] ' + (saveClicked ? 'Kaydet işleminin sonucunu ekrandan kontrol et. ' : shortcutName + ' durdu: ') +
         error.message);
     } finally {
       activeFields = null;
@@ -634,8 +634,7 @@
 
 
 
-  const focusIdentity = () => {
-    if (shortcutBusy) return;
+  const identityFields = () => {
     const matches = new Set();
     for (const { doc } of frameDocuments()) {
       // Yalnızca hasta kayıt alanlarını içeren belgeyi tara.
@@ -651,6 +650,27 @@
         if (input && shown(input) && !input.disabled && !input.readOnly) matches.add(input);
       }
     }
+    return matches;
+  };
+  const f8Tag = '[HBYS-F8] ';
+  const registrationOpen = () => {
+    const fields = identityFields();
+    if (fields.size !== 1) return false;
+    const doc = [...fields][0].ownerDocument;
+    return !doc.querySelector('input[name="pol.triaj"]:not([type=hidden])') ||
+      ![...doc.querySelectorAll('input[name="pol.triaj"]')].some(shown);
+  };
+  const markRegistration = () => {
+    const tagged = document.title.startsWith(f8Tag);
+    if (registrationOpen()) {
+      if (!tagged) document.title = f8Tag + document.title;
+    } else if (tagged) document.title = document.title.slice(f8Tag.length);
+  };
+  const focusIdentity = (fromF8 = false) => {
+    if (shortcutBusy) return;
+    if (fromF8 && (!registrationOpen() || !document.hasFocus() ||
+        frameDocuments().some(({doc}) => [...doc.querySelectorAll('.x-window,[role=dialog],[role=alertdialog],.x-mask')].some(shown)))) return;
+    const matches = identityFields();
     if (matches.size !== 1) {
       alert('Kimlik No alanı tek ve kullanılabilir olarak bulunamadı. İşlem yapılmadı.');
       return;
@@ -658,6 +678,7 @@
     const input = [...matches][0];
     input.scrollIntoView({ block: 'nearest', inline: 'nearest' });
     input.focus();
+    if (fromF8 && input.ownerDocument.activeElement === input) input.select();
   };
   const createModifierTapHandler = (modifier, onDouble, interval = 500) => {
     let down = false;
@@ -1030,7 +1051,7 @@
       }
       uniqueAction(root, 'kaydet').click();
     } catch (error) {
-      if (!selection) alert("[3.6.67] Poliklinik: " + error.message);
+      if (!selection) alert("[3.6.68] Poliklinik: " + error.message);
       else console.warn('[Form Doldur] Çift Shift: Poliklinik işlemi durdu.');
     } finally {
       release();
@@ -1283,7 +1304,7 @@
       }, 'Kod bir kez gönderildi; listede eklenmesi doğrulanamadı. Tekrar seçmeden önce Hizmet Listesi’ni kontrol et.');
       return true;
     } catch (error) {
-      alert('[3.6.67] Makro: ' + error.message +
+      alert('[3.6.68] Makro: ' + error.message +
         (sent ? ' Kod otomatik yeniden gönderilmedi.' : ' Kod gönderilmedi.'));
       return false;
     } finally {
@@ -1380,7 +1401,7 @@
         completed++;
       }
     } catch (error) {
-      alert('[3.6.67] Makro: ' + error.message);
+      alert('[3.6.68] Makro: ' + error.message);
     } finally {
       shortcutBusy = false;
       macroBatchActive = false;
@@ -1483,7 +1504,7 @@
       macroMenu = panel;
       document.body.appendChild(panel);
     } catch (error) {
-      alert('[3.6.67] Makro: ' + error.message);
+      alert('[3.6.68] Makro: ' + error.message);
     } finally {
       macroMenuOpening = false;
     }
@@ -1848,7 +1869,7 @@
       verify();
       save.click();
     } catch (error) {
-      alert('[3.6.67] Tanı: ' + error.message + (mutationStarted ?
+      alert('[3.6.68] Tanı: ' + error.message + (mutationStarted ?
         ' Tanı listesinde kısmi değişiklik olabilir; yeniden denemeden önce kontrol et.' : ''));
     } finally {
       shortcutBusy = false;
@@ -1992,7 +2013,7 @@
       document.body.appendChild(panel);
       numberInput.focus();
     } catch (error) {
-      alert('[3.6.67] Tanı: ' + error.message);
+      alert('[3.6.68] Tanı: ' + error.message);
     } finally {
       diagnosisMenuOpening = false;
     }
@@ -2173,7 +2194,7 @@
       const view = doc.defaultView;
       if (!view || watched.has(view)) continue;
       watched.add(view);
-      const ctrlTap = createModifierTapHandler('Control', focusIdentity);
+      const ctrlTap = createModifierTapHandler('Control', () => focusIdentity());
       const shiftTap = createModifierTapHandler('Shift', () => void refreshOutpatientPatients(), 750);
       view.addEventListener('keyup', event => {
         pressedShortcuts.clear();
@@ -2186,6 +2207,13 @@
         if (event.target === view) shiftTap.reset();
       }, true);
       view.addEventListener('keydown', event => {
+        if (event.isTrusted && ['F8','F24'].includes(event.key) &&
+            !event.altKey && !event.ctrlKey && !event.shiftKey && !event.metaKey && registrationOpen()) {
+          event.preventDefault();
+          event.stopImmediatePropagation();
+          if (!event.repeat) focusIdentity(true);
+          return;
+        }
         ctrlTap.keydown(event);
         shiftTap.keydown(event);
         if (handleDiagnosisMenuKey(event)) return;
@@ -2239,6 +2267,8 @@
       }, true);
     }
   };
+  markRegistration();
+  setInterval(markRegistration, 1000);
   bindDiagnostics();
   setInterval(bindDiagnostics, 1500);
 
