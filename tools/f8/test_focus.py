@@ -12,7 +12,7 @@ with sync_playwright() as p:
     <label for=tc>Kimlik No:</label><input id=tc value=1234><button onclick="window.saved=true">Kaydet</button>"""))
     tab.goto('https://example.invalid/')
     tab.add_script_tag(path='form-doldur.app.js')
-    assert tab.title()=='[HBYS-F8] Demo',errors
+    assert tab.title()=='\u2060\u200b\u2060\u2060\u200b\u2060Demo',errors
     tab.evaluate("""() => {
       window.starts=0;
       window.start=()=>{starts++;tc.readOnly=false;tc.value='';tc.focus()};

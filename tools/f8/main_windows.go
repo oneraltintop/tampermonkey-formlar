@@ -43,7 +43,7 @@ func target(h uintptr) bool {
 	}
 	var title [512]uint16
 	user.NewProc("GetWindowTextW").Call(h, uintptr(unsafe.Pointer(&title[0])), 512)
-	return strings.HasPrefix(syscall.UTF16ToString(title[:]), "[HBYS-F8] ")
+	return strings.HasPrefix(syscall.UTF16ToString(title[:]), "\u2060\u200b\u2060\u2060\u200b\u2060")
 }
 
 var found uintptr
@@ -64,7 +64,7 @@ func activate() {
 	user.NewProc("EnumWindows").Call(scan, 0)
 	h := found
 	if h == 0 {
-		warn("Tek bir [HBYS-F8] penceresi bulunamadı. Hasta Kabul sekmesini kendi Chrome penceresinde açık bırakın.")
+		warn("Tek bir Hasta Kabul penceresi bulunamadı. Hasta Kabul sekmesini kendi Chrome penceresinde açık bırakın.")
 		return
 	}
 	mini, _, _ := user.NewProc("IsIconic").Call(h)
