@@ -1,4 +1,4 @@
-// Form Doldur uygulaması — sürüm 3.6.57
+// Form Doldur uygulaması — sürüm 3.6.58
 (() => {
   'use strict';
   if (!['http:', 'https:'].includes(location.protocol)) return;
@@ -441,7 +441,7 @@
         if (incoming?.id !== state.serial) incoming = {id: state.serial};
         const item = incoming;
         if (item.done) return;
-        const reason = doctorSettings.matchWaitReason(d) ||
+        const reason = doctorSettings.matchWaitReason(d, !item.queried) ||
           (Date.now() - lastInteraction <= 1400 ? 'Kullanıcı işlemi bekleniyor' : '');
         if (reason) {
           if (item.busy !== reason) notice('Bildirim var · ' + reason);
@@ -469,6 +469,10 @@
             item.queried = true;
             item.before = selectionStamp(selected(d));
             item.previous = f.value.trim();
+            return;
+          }
+          if (maskOver(button)) {
+            notice('Sorgula düğmesi örtülü');
             return;
           }
           item.interaction = lastInteraction;
@@ -768,7 +772,7 @@
   };
   const inspectFields = (linkOnly = false) => {
     document.getElementById('form-teknik-panel')?.remove();
-    const report = { version: '3.6.57', fields: [], saveButtons: [], choices: [], actions: [], tabs: [], editors: [], diagnosisStructure: [], dischargeStructure: [], supplyStructure: [], supplyChoices: [], headerBindings: [], diagnosisEditorStructure: [], linkProbe: linkOnly };
+    const report = { version: '3.6.58', fields: [], saveButtons: [], choices: [], actions: [], tabs: [], editors: [], diagnosisStructure: [], dischargeStructure: [], supplyStructure: [], supplyChoices: [], headerBindings: [], diagnosisEditorStructure: [], linkProbe: linkOnly };
     for (const { doc, path } of frameDocuments()) {
       report.headerBindings.push(...collectLinkBindings(doc, path));
       report.diagnosisEditorStructure.push(...collectDiagnosisEditorStructure(doc, path));
@@ -873,7 +877,7 @@
     panel.id = 'form-teknik-panel';
     panel.style.cssText = 'position:fixed;inset:10% 10%;z-index:2147483647;background:white;color:black;padding:20px;border:2px solid #333;box-shadow:0 4px 20px #0008;font:14px Arial;display:flex;flex-direction:column;gap:12px';
     const heading = document.createElement('strong');
-    heading.textContent = linkOnly ? 'Başvuru eşleştirme raporu — 3.6.57' : 'Alan tanıma raporu — 3.6.57';
+    heading.textContent = linkOnly ? 'Başvuru eşleştirme raporu — 3.6.58' : 'Alan tanıma raporu — 3.6.58';
     const note = document.createElement('div');
     note.textContent = linkOnly ? 'Bağlantı hazırlığı: yalnızca alan yapısı çıkarıldı. TC/başvuru değerleri rapora eklenmez. İki profil henüz bağlı değil; işlem veya kayıt yapılmadı.' : 'Yalnızca hedef alanların teknik bilgileri. Alan değerleri ve hasta bilgileri rapora eklenmez. Rapor otomatik gönderilmez.';
     const output = document.createElement('textarea');
@@ -1180,7 +1184,7 @@
       if (afterSave) void afterSave();
       // Kaydet sonucunu HBYS gösterir; ek bilgi penceresi açma.
     } catch (error) {
-      alert('[3.6.57] ' + (saveClicked ? 'Kaydet işleminin sonucunu ekrandan kontrol et. ' : shortcutName + ' durdu: ') +
+      alert('[3.6.58] ' + (saveClicked ? 'Kaydet işleminin sonucunu ekrandan kontrol et. ' : shortcutName + ' durdu: ') +
         error.message);
     } finally {
       activeFields = null;
@@ -1605,7 +1609,7 @@
       uniqueAction(root, 'kaydet').click();
       if (selection?.paired) selection.sent();
     } catch (error) {
-      if (!selection || selection.paired) alert('[3.6.57] Poliklinik: ' + error.message +
+      if (!selection || selection.paired) alert('[3.6.58] Poliklinik: ' + error.message +
         (selection?.paired ? ' Kısmi işlem olabilir. Tekrar denemeden önce HBYS kaydını kontrol et.' : ''));
       else console.warn('[Form Doldur] Çift Shift: Poliklinik işlemi durdu.');
     } finally {
@@ -1859,7 +1863,7 @@
       }, 'Kod bir kez gönderildi; listede eklenmesi doğrulanamadı. Tekrar seçmeden önce Hizmet Listesi’ni kontrol et.');
       return true;
     } catch (error) {
-      alert('[3.6.57] Makro: ' + error.message +
+      alert('[3.6.58] Makro: ' + error.message +
         (sent ? ' Kod otomatik yeniden gönderilmedi.' : ' Kod gönderilmedi.'));
       return false;
     } finally {
@@ -1956,7 +1960,7 @@
         completed++;
       }
     } catch (error) {
-      alert('[3.6.57] Makro: ' + error.message);
+      alert('[3.6.58] Makro: ' + error.message);
     } finally {
       shortcutBusy = false;
       macroBatchActive = false;
@@ -2059,7 +2063,7 @@
       macroMenu = panel;
       document.body.appendChild(panel);
     } catch (error) {
-      alert('[3.6.57] Makro: ' + error.message);
+      alert('[3.6.58] Makro: ' + error.message);
     } finally {
       macroMenuOpening = false;
     }
@@ -2135,7 +2139,7 @@
       if (!message) throw new Error('Bilinmeyen yerel test yanıtı.');
       alert(message + '\nBu yalnızca gönderilen örneklerin karşılaştırmasıdır; canlı hasta takibi veya kayıt yapılmaz.');
     } catch (error) {
-      alert('[3.6.57] Profil testi: ' + error.message);
+      alert('[3.6.58] Profil testi: ' + error.message);
     } finally {
       linkComparisonBusy = false;
     }
@@ -2498,7 +2502,7 @@
       verify();
       save.click();
     } catch (error) {
-      alert('[3.6.57] Tanı: ' + error.message + (mutationStarted ?
+      alert('[3.6.58] Tanı: ' + error.message + (mutationStarted ?
         ' Tanı listesinde kısmi değişiklik olabilir; yeniden denemeden önce kontrol et.' : ''));
     } finally {
       shortcutBusy = false;
@@ -2642,7 +2646,7 @@
       document.body.appendChild(panel);
       numberInput.focus();
     } catch (error) {
-      alert('[3.6.57] Tanı: ' + error.message);
+      alert('[3.6.58] Tanı: ' + error.message);
     } finally {
       diagnosisMenuOpening = false;
     }
@@ -2690,6 +2694,15 @@
     const value = fields.length === 1 ? fields[0].value.trim() : '';
     return /^[0-9]{1,20}$/u.test(value) ? { field: fields[0], value } : null;
   };
+  // Diğer panellerin maskeleri hasta listesinin sorgulanmasını engellemesin.
+  function maskOver(element) {
+    const r = element.getBoundingClientRect();
+    return [...element.ownerDocument.querySelectorAll('.x-mask,.x-mask-msg')].some(mask => {
+      if (!shown(mask)) return false;
+      const m = mask.getBoundingClientRect();
+      return m.right > r.left && m.left < r.right && m.bottom > r.top && m.top < r.bottom;
+    });
+  }
   let outpatientListRefreshing = false;
   if (typeof formDoldurSettings === 'object' && formDoldurSettings?.beforeRegistrationSave) {
     formDoldurSettings.matchPopup = doc => {
@@ -2697,7 +2710,7 @@
       return grids.length !== 1 || [...doc.querySelectorAll('.x-message-box,[aria-modal=true],.x-mask,.x-mask-msg,[role=alertdialog],[role=dialog],.x-window')]
         .some(e => shown(e) && !e.contains(grids[0]));
     };
-    const reasonForWait = doc => {
+    const reasonForWait = (doc, queryOnly = false) => {
       if (shortcutBusy || outpatientRunning || outpatientListRefreshing || macroBatchActive ||
           macroMenuOpening || diagnosisMenuOpening) return 'Diğer işlem sürüyor';
       if (document.querySelector('#form-teknik-panel,#poliklinik-makro-menu,#poliklinik-tani-menu'))
@@ -2709,8 +2722,10 @@
       const popup = [...doc.querySelectorAll('.x-window,[role=dialog],[role=alertdialog],[aria-modal=true],.x-message-box')]
         .some(dialog => shown(dialog) && !dialog.contains(grid));
       if (popup) return 'Açık pencere veya uyarı var';
-      if (grid.getAttribute('aria-busy') === 'true' ||
-          [...doc.querySelectorAll('.x-mask,.x-mask-msg')].some(shown)) return 'Yükleme sürüyor';
+      if (grid.getAttribute('aria-busy') === 'true') return 'Hasta listesi meşgul';
+      if (maskOver(grid)) return 'Hasta listesi örtülü';
+      if (!queryOnly && [...doc.querySelectorAll('.x-mask,.x-mask-msg')].some(shown))
+        return 'Diğer panel yükleniyor';
       const active = doc.activeElement;
       if (active && shown(active) && active.matches('textarea,[contenteditable=true],input:not([readonly]):not([disabled])') &&
           !active.matches('input[type=button],input[type=submit],input[type=checkbox],input[type=radio]') &&

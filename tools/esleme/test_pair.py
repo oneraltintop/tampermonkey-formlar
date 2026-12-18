@@ -174,7 +174,13 @@ with sync_playwright() as p:
     serial+=1
     right.get_by_text("Açık pencere veya uyarı var").wait_for(timeout=5500)
     assert right.evaluate("refreshes===0")
-    right.evaluate("document.querySelector('#warning').remove()")
+    right.evaluate('''() => {
+      document.querySelector('#warning').remove();
+      document.body.insertAdjacentHTML('beforeend','<div id=cover class=x-mask style="position:fixed;inset:0"></div>');
+    }''')
+    right.get_by_text("Hasta listesi örtülü").wait_for(timeout=4000)
+    assert right.evaluate("refreshes===0")
+    right.evaluate("document.querySelector('#cover').style.cssText='position:fixed;bottom:0;right:0;width:20px;height:20px'")
     right.wait_for_function("refreshes===1",timeout=5000)
     right.get_by_text("Liste yenilenmesi doğrulanamadı").wait_for(timeout=8000)
     assert right.evaluate("refreshes===1 && saves===1 && accepts===1")
