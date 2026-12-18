@@ -13,7 +13,15 @@ with sync_playwright() as p:
     tab.goto('https://example.invalid/')
     tab.add_script_tag(path='form-doldur.app.js')
     assert tab.title()=='[HBYS-F8] Demo',errors
+    tab.evaluate("""() => {
+      window.starts=0;
+      window.start=()=>{starts++;tc.readOnly=false;tc.value='';tc.focus()};
+      document.addEventListener('keydown',e=>{if(e.key==='F7' && e.keyCode===118) start()});
+      document.body.insertAdjacentHTML('beforeend','<button id=newbtn onclick="start()">Yeni Kayıt [F7]</button>');
+    }""")
     for key in ('F8','F24'):
+        tab.evaluate("tc.readOnly=true;tc.value='1234';window.starts=0")
+        if key=='F24': tab.evaluate("newbtn.remove()")
         tab.locator('[name=birim]').focus()
         if key=="F24":
             cdp=tab.context.new_cdp_session(tab)
@@ -21,7 +29,11 @@ with sync_playwright() as p:
                 cdp.send("Input.dispatchKeyEvent",dict(type=kind,key=key,code=key,windowsVirtualKeyCode=135))
         else:
             tab.keyboard.press(key)
-        assert tab.evaluate("document.activeElement.id==='tc' && tc.selectionStart===0 && tc.selectionEnd===4 && tc.value==='1234' && !window.saved"),errors
+        assert tab.evaluate("document.activeElement.id==='tc' && tc.value==='' && starts===1 && !window.saved"),errors
+    tab.evaluate("document.body.insertAdjacentHTML('beforeend','<button id=locked disabled>Yeni Kayıt [F7]</button>')")
+    tab.keyboard.press('F8')
+    assert tab.evaluate("starts===1 && !window.saved")
+    tab.evaluate("locked.remove()")
     tab.evaluate("document.body.insertAdjacentHTML('beforeend','<div role=dialog>Demo</div>')")
     tab.locator('[name=birim]').focus()
     tab.keyboard.press('F8')
@@ -32,4 +44,4 @@ with sync_playwright() as p:
     assert tab.evaluate("document.activeElement.name==='birim' && !window.saved")
     assert not errors,errors
     browser.close()
-    print("F8 focus, selection, dialog and outpatient guards PASS")
+    print("F8/F24 new registration, disabled button, dialog and outpatient guards PASS")
