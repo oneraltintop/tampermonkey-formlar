@@ -74,7 +74,7 @@ with sync_playwright() as p:
       window.picks=0;
       document.querySelector(".x-grid-row").onclick=()=>window.picks++;
     }""")
-    right.get_by_text("İlk satır seçildi").wait_for(timeout=7500)
+    right.get_by_text("İlk satır seçildi").wait_for(timeout=12000)
     assert right.evaluate("queries===1 && picks===1") and pending is None
     assert not right.get_by_role("button",name="Alt+4 işlemini incele").count()
     print("F5 + Shift selection without encounter number PASS")
@@ -107,7 +107,8 @@ with sync_playwright() as p:
       pick(1);
       document.body.insertAdjacentHTML('beforeend','<div id=other class=x-mask style="position:fixed;bottom:0;right:0;width:20px;height:20px"></div>');
     }""")
-    pending='200'
+    right.bring_to_front()
+    pending='0'
     resumed(serial+1)
     serial+=1
     review=right.get_by_role("button",name="Alt+4 işlemini incele")
@@ -115,9 +116,8 @@ with sync_playwright() as p:
     waiting.wait_for(timeout=8500)
     assert waiting.is_disabled() and right.evaluate("accepts===0 && document.querySelector('.x-form-item input').value==='200'")
     right.evaluate("document.querySelector('#other').remove()")
-    review.wait_for(timeout=3000)
-    assert right.evaluate("accepts")==0
-    review.click()
+    right.wait_for_function("reviews.length===1",timeout=4000)
+    assert right.evaluate("accepts===0 && reviews[0].includes('Hasta eşleştirilmedi')")
     assert right.evaluate("errors")==[],right.evaluate("errors")
     assert right.evaluate("reviews.length===1 && reviews[0].includes('Z54') && reviews[0].includes('Taburcu')")
     assert right.evaluate("accepts")==0
@@ -195,7 +195,13 @@ with sync_playwright() as p:
     }''')
     right.get_by_text("Hasta listesi örtülü").wait_for(timeout=4000)
     assert right.evaluate("refreshes===0")
-    right.evaluate("document.querySelector('#cover').style.cssText='position:fixed;bottom:0;right:0;width:20px;height:20px'")
+    # Overlap only the edge, with another mask behind the grid.
+    right.evaluate("""() => {
+      const grid=document.querySelector('.x-grid');
+      const r=grid.getBoundingClientRect();
+      document.querySelector('#cover').style.cssText='position:fixed;left:'+(r.right-1)+'px;top:'+r.top+'px;width:20px;height:20px';
+      grid.insertAdjacentHTML('beforeend','<div class=x-mask style="position:fixed;inset:0;z-index:-1"></div>');
+    }""")
     right.get_by_text("Eşleşmedi").wait_for(timeout=7000)
     assert right.evaluate("refreshes===1 && saves===1 && accepts===1")
     print("Nested grid, alert guard and F5 resume PASS")
