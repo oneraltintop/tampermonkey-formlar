@@ -42,7 +42,16 @@ with sync_playwright() as p:
         return t
     right=tab("pol.triaj",100,0)
     left=tab("acilGelisSekli","",1)
-    right.evaluate("""document.body.insertAdjacentHTML('beforeend','<div class=x-grid><span class=x-column-header-text>Kabul</span><span class=x-column-header-text>Sevk Tarihi</span><span class=x-column-header-text>Adı Soyadı</span><div class="x-grid-row-selected">Demo</div></div>')""")
+    right.evaluate("""document.body.insertAdjacentHTML('beforeend','<div class=x-grid><span class=x-column-header-text>Kabul</span><span class=x-column-header-text>Sevk Tarihi</span><span class=x-column-header-text>Adı Soyadı</span><div class="x-grid-row x-grid-row-selected"><span role=gridcell>Demo</span></div></div>')""")
+    right.evaluate("""() => {
+      window.refreshEnabled=true;
+      document.querySelector('button').addEventListener('click',()=>{
+        if (!refreshEnabled) return;
+        const grid=document.querySelector('.x-grid');
+        grid.setAttribute('aria-busy','true');
+        setTimeout(()=>grid.removeAttribute('aria-busy'),180);
+      });
+    }""")
     left.evaluate("""document.body.insertAdjacentHTML('beforeend','<input name=tcKimlikNo value=11111111111><div class=x-grid><span class=x-column-header-text>Sıra</span><span class=x-column-header-text>Sevk Tarihi</span><span class=x-column-header-text>Birim</span></div>')""")
     left.evaluate("""()=>{window.after=api.beforeRegistrationSave(document,"Enjeksiyon");window.after();document.querySelector(".x-form-item input").value="200"}""")
     left.wait_for_timeout(1500)
@@ -85,10 +94,12 @@ with sync_playwright() as p:
         <button onclick="window.accepts++">Kabul</button>`;
       window.pick = i => {
         document.querySelectorAll('tbody tr').forEach((row,k)=>row.classList.toggle('x-grid-row-selected',k===i));
-        document.querySelector('.x-form-item input').value = i===0?'100':'200';
+        document.querySelector('.x-form-item input').value = i===0?'200':'100';
       };
       document.querySelectorAll('tbody tr').forEach((row,i)=>row.onclick=()=>pick(i));
-      pick(0);
+      document.querySelector('.bullet-green').className='bullet-red';
+      document.querySelectorAll('.bullet-red')[1].className='bullet-green';
+      pick(1);
     }""")
     pending='200'
     serial+=1
@@ -100,17 +111,17 @@ with sync_playwright() as p:
     assert right.evaluate("reviews.length===1 && reviews[0].includes('Z54') && reviews[0].includes('Taburcu')")
     assert right.evaluate("accepts")==0
     right.evaluate("pick(0)")
-    pending='100'
+    pending='200'
     serial+=1
     right.evaluate("document.querySelector('.bullet-red').className='bullet-green'")
     right.get_by_text("Kabul edilmiş, atlandı").wait_for(timeout=7000)
     assert not review.count()
     right.evaluate("document.querySelectorAll('.bullet-green').forEach(e=>e.className='bullet-red')")
-    pending='200'
+    pending='100'
     serial+=1
     right.get_by_text("Eşleşmedi").wait_for(timeout=7000)
-    assert right.evaluate("accepts===0 && document.querySelector('.x-form-item input').value==='100'")
-    right.evaluate("pick(1)")
+    assert right.evaluate("accepts===0 && document.querySelector('.x-form-item input').value==='200'")
+    right.locator("tbody tr").nth(1).click()
     review.wait_for(timeout=5000)
     right.evaluate("pick(0)")
     review.wait_for(state="detached",timeout=1000)
@@ -119,7 +130,7 @@ with sync_playwright() as p:
 
     # Exercise the approved flow entirely inside the fake HBYS page.
     right.evaluate("""() => {
-      pick(1);
+      pick(0);
       window.saves=0;
       window.confirm=s=>{reviews.push(s);return true};
       document.querySelector('[role=tab]').classList.add('active');
@@ -165,6 +176,6 @@ with sync_playwright() as p:
     assert right.evaluate("refreshes===0")
     right.evaluate("document.querySelector('#warning').remove()")
     right.wait_for_function("refreshes===1",timeout=5000)
-    right.wait_for_timeout(2200)
+    right.get_by_text("Liste yenilenmesi doğrulanamadı").wait_for(timeout=8000)
     assert right.evaluate("refreshes===1 && saves===1 && accepts===1")
     print("Nested grid, alert guard and refresh fallback PASS")
