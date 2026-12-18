@@ -35,12 +35,18 @@ with sync_playwright() as p:
         t.expose_function("send",send)
         display="none" if i==0 else "block"
         t.route("**/*",lambda r:r.fulfill(content_type="text/html",body=f'<meta charset="utf-8"><input name="{name}"><input name="kodu" readonly style="display:{display}" value="999"><div class="x-form-item"><label>İşlem No:</label><input readonly name="kodu" value="{n}"></div><button onclick="window.queries++">Sorgula</button>'));t.goto("https://hbys.aydinism.gov.tr/hbys-web/desktop/desktop.html")
-        t.evaluate('window.GM_getValue=(k,d)=>k.endsWith("test-key")?window.localTestKey:d;window.queries=0;window.menu=[];window.confirm=()=>true;window.GM_registerMenuCommand=(s,f)=>menu.push(f);window.GM_xmlhttpRequest=x=>x.method==="GET"?x.onload({status:200,responseText:window.src}):send(JSON.parse(JSON.stringify(x))).then(x.onload);true;')
+        t.evaluate('window.GM_getValue=(k,d)=>k.endsWith("test-key")?window.localTestKey:d;window.queries=0;window.menu=[];window.confirm=()=>true;window.GM_registerMenuCommand=(s,f)=>{menu.push(f);menu[s]=f};window.GM_xmlhttpRequest=x=>x.method==="GET"?x.onload({status:200,responseText:window.src}):send(JSON.parse(JSON.stringify(x))).then(x.onload);true;')
         t.evaluate("s=>{window.src=s}",open("form-doldur.app.js").read()+"\nwindow.api=formDoldurSettings")
         t.evaluate('k=>{window.localTestKey=k}',key)
         t.add_script_tag(content=open("form-doldur.user.js").read())
         return t
     right=tab("pol.triaj",100,0)
+    right.get_by_text("Poliklinik · EXE bağlı · Bildirim bekleniyor").wait_for(timeout=4500)
+    right.evaluate("window.alert=s=>window.diag=s")
+    right.evaluate("menu['Eşleme durumunu göster']()")
+    assert right.evaluate("diag.includes('EXE bağlı') && diag.includes('Hasta listesi tanınmadı') && queries===0")
+    assert pending is None
+    print("Idle status and diagnostic PASS")
     left=tab("acilGelisSekli","",1)
     right.evaluate("""document.body.insertAdjacentHTML('beforeend','<div class=x-grid><span class=x-column-header-text>Kabul</span><span class=x-column-header-text>Sevk Tarihi</span><span class=x-column-header-text>Adı Soyadı</span><div class="x-grid-row x-grid-row-selected"><span role=gridcell>Demo</span></div></div>')""")
     right.evaluate("""() => {
