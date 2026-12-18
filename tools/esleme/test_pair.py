@@ -209,3 +209,21 @@ with sync_playwright() as p:
     right.get_by_text("Düzenleme var").wait_for(timeout=6000)
     assert right.locator("textarea").input_value()=="demo"
     print("Edit guard PASS")
+
+    # Manual F5 during the interaction cooldown must not trigger another reload.
+    right.keyboard.press("Escape")
+    serial+=1
+    right.get_by_text("Kullanıcı işlemi bekleniyor").wait_for(timeout=2500)
+    assert right.evaluate("sessionStorage.getItem('form-doldur:pol-reload')")==str(serial)
+    right.reload()
+    install(right)
+    right.evaluate("""document.body.insertAdjacentHTML('beforeend','<div class=x-grid><span class=x-column-header-text>Kabul</span><span class=x-column-header-text>Sevk Tarihi</span><span class=x-column-header-text>Adı Soyadı</span><div class="x-grid-row"><span role=gridcell>Demo</span></div></div>')""")
+    right.evaluate("""() => {
+      window.picks=0;
+      const no=document.querySelector(".x-form-item input"); no.value="";
+      const row=document.querySelector('.x-grid-row');
+      row.onclick=()=>{window.picks++;no.value="100";row.classList.add('x-grid-row-selected')};
+    }""")
+    right.get_by_text("Başvuru eşleşti").wait_for(timeout=7000)
+    assert right.evaluate("picks===1 && queries===0")
+    print("Manual reload during interaction PASS")
