@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Form Doldur
 // @namespace    local.atv.form
-// @version      3.4.3
+// @version      3.4.5
 // @description  Hasta kayıt ekranında pencere kapatma kodunu GitHub'dan yükler.
 // @match        *://hbys.aydinism.gov.tr/hbys-web/desktop/desktop.html*
 // @updateURL    none
@@ -110,6 +110,124 @@
   if (document.getElementById('a101-form-doldur') ||
       document.getElementById('a101-form-loader')) return;
 
+  (()=>{
+  'use strict';
+  // Anahtar yalnızca kişisel Windows paketinde gömülür.
+  const packageKey = '';
+  function call(path,data='',serial=0){
+   const localKey = packageKey || GM_getValue('form-doldur:link-test-key', '');
+   if(!/^[0-9a-f]{64}$/.test(localKey)) return Promise.reject('Yerel test anahtarı eksik');
+   return new Promise((resolve,reject)=>GM_xmlhttpRequest({
+   method:'POST',url:'http://127.0.0.1:18477/'+path,redirect:'error',anonymous:true,timeout:3000,
+   headers:{Authorization:'Bearer ' + localKey,'X-Serial':String(serial)},data,
+   onload:r=>{if(r.status!==200)return reject(r.status===409?'Önceki test bekliyor':'EXE ve betik paketini kontrol et');
+   try{resolve(JSON.parse(r.responseText))}catch{reject('Yanıt geçersiz')}},
+   onerror:()=>reject('EXE bağlantısı yok'),ontimeout:()=>reject('EXE yanıt vermedi')
+   }));
+  }
+  const visible=e=>e.getClientRects().length&&e.ownerDocument.defaultView.getComputedStyle(e).visibility==='visible';
+  const all=(d,q)=>Array.from(d.querySelectorAll(q)).filter(visible);
+  function docs(d){
+   return [d,...all(d,'iframe,frame').flatMap(f=>f.contentDocument?docs(f.contentDocument):[])];
+  }
+  function field(right) {
+    const found = new Set();
+    const selector = 'input[name="kodu"]';
+    const add = e => {
+      if (e?.matches(selector) && e.readOnly && visible(e)) found.add(e);
+    };
+    for (const d of docs(document)) {
+      const pol = all(d, 'input[name="pol.triaj"]').length;
+      if (right) {
+        if (pol === 1) all(d, selector).forEach(add);
+        continue;
+      }
+      // Kayıt sonrası kilitlenen alanlar da görünebilir.
+      if (pol) continue;
+      const registration = all(d, 'input[name="acilGelisSekli"],input[name="triaj"]').length ||
+        all(d, '.x-tab, [role="tab"], span').some(e => /^Sevk Listesi$/iu.test(e.textContent.trim()));
+      if (!registration) continue;
+      for (const label of all(d, 'label,.x-form-item-label,td,th,span')) {
+        const name = label.textContent.toLocaleLowerCase('tr-TR').replace(/[\s.:*]/gu, '');
+        if (!['işlemno','işlemnumarası'].includes(name)) continue;
+        const id = label.getAttribute('for');
+        if (id) add(d.getElementById(id));
+        label.closest('.x-form-item,.x-field')?.querySelectorAll(selector).forEach(add);
+      }
+    }
+    if (!found.size) throw right ? 'Poliklinik · İşlem No bulunamadı' : 'Hasta Kayıt · İşlem No etiketi veya alanı bulunamadı';
+    if (found.size > 1) throw 'Birden fazla İşlem No alanı bulundu · Test durdu';
+    return [...found][0];
+  }
+  function number(e){
+   const n=e.value.trim();
+   if(!/^[0-9]{1,20}$/.test(n))throw 'İşlem No bekleniyor';
+   return n;
+  }
+  const panel=document.createElement('div');
+  panel.style.cssText='position:fixed;right:12px;bottom:80px;background:#133044;color:white;padding:10px;border-radius:8px;font:14px Arial;z-index:2147483647';
+  const msg=document.createElement('span'),close=document.createElement('button');
+  close.textContent='×';close.style.marginLeft='10px';
+  panel.append(msg,close);
+  let token=0;
+  close.onclick=()=>{token++;panel.remove()};
+  const delay=ms=>new Promise(r=>setTimeout(r,ms));
+  async function start(right){
+   const t=++token;
+   const show=s=>{if(t===token)msg.textContent='TEST · '+s};
+   document.body.append(panel);
+   show('Bağlanıyor');
+   try{
+   const f=field(right);
+   if(!right){
+   const n=number(f);
+   if(!confirm('HBYS kaydı tamamlandı mı? Yalnızca İşlem No bu bilgisayardaki eşleme testine gönderilecek.'))return close.click();
+   if(field(false)!==f||number(f)!==n)throw 'Başvuru değişti';
+   await call('send',n);show('Gönderildi · 90 saniye geçerli');return;
+   }
+   show('Bildirim bekleniyor');
+   let id=0,last='';
+   const deadline=Date.now()+180000;
+   while(t===token){
+   if(Date.now()>deadline)throw "Test süresi doldu";
+   const state=await call('status');
+   if(t!==token)return;
+   if(!state.live&&id)throw 'Test sona erdi';
+   if(state.live&&state.serial!==id){
+   id=state.serial;
+   const d=f.ownerDocument;
+   if(field(true)!==f)throw 'Ekran değişti';
+   const buttons=all(d,'.x-btn,button,[role="button"]').filter(e=>/^sorgula$/i.test(e.textContent.trim()))
+   .map(e=>e.closest('.x-btn')||e);
+   const unique=[...new Set(buttons)];
+   if(!document.hidden&&unique.length===1&&!unique[0].matches(':disabled,.x-item-disabled,[aria-disabled=true]')&&!all(d,'.x-window,[role=dialog],.x-mask').length&&!d.activeElement?.matches('input,textarea,[contenteditable=true]')){
+   unique[0].click();show('Sorgula tıklandı · Başvuruyu seç');
+   }else show('Sorgula’ya bas ve başvuruyu seç');
+   await delay(900);
+   }
+   if(id&&t===token){
+   if(field(true)!==f)throw 'Ekran değişti';
+   const n=f.value.trim();
+   if(n!==last&&/^[0-9]{1,20}$/.test(n)){
+   await delay(450);
+   if(t!==token)return;
+   if(field(true)===f&&f.value.trim()===n){
+   const result=await call('check',n,id);
+   if(result.match&&field(true)===f&&f.value.trim()===n){
+   show('İşlem No eşleşti · Test bitti');return;
+   }
+   last=n;show('Eşleşmedi · Doğru başvuruyu seç');
+   }
+   }else if(!n)last='';
+   }
+   await delay(800);
+   }
+   }catch(e){show(typeof e==='string'?e:'Test durdu')}
+  }
+  GM_registerMenuCommand('Sağ ekran · Bir bildirim bekle ve Sorgula',()=>start(true));
+  GM_registerMenuCommand('Sol ekran · Kayıtlı başvuruyu karşılaştır',()=>start(false));
+  })();
+
   const status = document.createElement('button');
   status.id = 'a101-form-loader';
   status.type = 'button';
@@ -177,7 +295,7 @@
               'Bu sayfa için form henüz hazırlanmadı');
             return;
           }
-          button.title = 'Yükleyici 3.4.3 · Uygulama ' + version[1] +
+          button.title = 'Yükleyici 3.4.5 · Uygulama ' + version[1] +
             ' · ' + ((Date.now() - start) / 1000).toFixed(1) + ' sn';
           status.remove();
         } catch (error) {
