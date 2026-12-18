@@ -234,7 +234,7 @@ with sync_playwright() as p:
     # A reverted draft and filter-only changes must not latch the F5 guard.
     right.evaluate("""() => {
       window.oldDoc=true;
-      document.body.insertAdjacentHTML('beforeend','<div class=x-form-dirty><input type=search></div><textarea>initial</textarea>');
+      document.body.insertAdjacentHTML('beforeend','<div class=x-form-dirty><input type=search></div><div class=x-form-dirty><input readonly value=demo></div><textarea>initial</textarea>');
     }""")
     right.locator("input[type=search]").fill("filter")
     right.locator("textarea").fill("draft")
@@ -247,3 +247,20 @@ with sync_playwright() as p:
     right.locator("textarea").blur()
     right.wait_for_function("!window.oldDoc",timeout=6500)
     print("Automatic reload after undo with dirty search filter PASS")
+
+    install(right)
+    right.evaluate("""() => {
+      window.oldDoc=true;
+      window.confirm=()=>false;
+      document.body.insertAdjacentHTML('beforeend','<div class=x-grid><span class=x-column-header-text>Kabul</span><span class=x-column-header-text>Sevk Tarihi</span><span class=x-column-header-text>Adı Soyadı</span></div><div class=x-form-dirty><input readonly role=combobox></div>');
+    }""")
+    serial+=1
+    resume=right.get_by_role("button",name="Yenilemeyi incele")
+    resume.wait_for(timeout=5500)
+    resume.click()
+    right.wait_for_timeout(2000)
+    assert right.evaluate("oldDoc && queries===0")
+    right.evaluate("window.confirm=()=>true")
+    resume.click(timeout=3500)
+    right.wait_for_function("!window.oldDoc",timeout=4500)
+    print("Dirty combo: explicit reload and cancellation PASS")

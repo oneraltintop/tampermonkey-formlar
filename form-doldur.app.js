@@ -1,4 +1,4 @@
-// Form Doldur uygulaması — sürüm 3.6.65
+// Form Doldur uygulaması — sürüm 3.6.66
 (() => {
   'use strict';
   if (!['http:', 'https:'].includes(location.protocol)) return;
@@ -149,6 +149,7 @@
       if (manual) return;
       clearTimeout(hide);
       document.body.append(panel);
+      panel.querySelector('[data-reload-review]')?.remove();
       msg.textContent = 'Eşleme · ' + text;
       hide = setTimeout(() => panel.remove(), 12000);
     }
@@ -312,8 +313,14 @@
         if (filterControl(el)) continue;
         if (el.matches('.x-grid-dirty-cell')) return 'Düzenleme var · Tablo satırı değişti';
         const fields = el.matches('input,textarea,select') ? [el] : [...el.querySelectorAll('input,textarea,select')];
-        if (fields.length && fields.every(filterControl)) continue;
-        if (fields.length && fields.every(e => e.matches('input[readonly][name=kodu],input[readonly][name="pol.triaj"]'))) continue;
+        // Ext JS marks display values dirty when binding an encounter.
+        // Keep editable widgets (including readonly combo inputs) protected.
+        const interactive = '[contenteditable=true],[role=combobox],.x-form-trigger:not(.x-form-trigger-hidden),[role=checkbox]';
+        if (!el.matches(interactive) && !el.querySelector(interactive)) {
+          if (!fields.length && el.matches('.x-form-display-field,.x-displayfield')) continue;
+          if (fields.length && fields.every(e => filterControl(e) ||
+              e.matches('input[readonly]:not([type=checkbox]):not([type=radio]):not([type=hidden]),input:disabled:not([type=hidden])'))) continue;
+        }
         return 'Düzenleme var · HBYS formu değişti';
       }
       return '';
@@ -467,7 +474,7 @@
       if (event.isTrusted) review.launch();
       return true;
     };
-    const versionLabel = '3.6.65 · ';
+    const versionLabel = '3.6.66 · ';
     let readyShown = false;
     let fieldWarning = '';
     const startup = Date.now();
@@ -549,7 +556,29 @@
           if (!item.resumed) {
             const edit = editReason(d) || (d !== document && editReason(document));
             if (edit) {
-              if (item.edit !== edit) notice(edit + ' · Değişikliği kontrol et');
+              if (item.edit !== edit || !panel.isConnected || !panel.querySelector('[data-reload-review]')) {
+                notice(edit);
+                clearTimeout(hide);
+                const resume = document.createElement('button');
+                resume.type = 'button';
+                resume.dataset.reloadReview = '1';
+                resume.style.marginLeft = '10px';
+                resume.textContent = 'Yenilemeyi incele';
+                panel.insertBefore(resume, close);
+                resume.onclick = async event => {
+                  if (!event.isTrusted || item !== incoming || item.awaitReload || !current()) return;
+                  if (!confirm('F5 kaydedilmemiş değişiklikleri silebilir. Kaydedilecek iş kalmadığını kontrol ettin mi? Tamam ile sayfa yenilenir.')) return;
+                  try {
+                    const check = await call('status');
+                    if (item !== incoming || !current() || !check.live || check.serial !== item.id ||
+                        item.awaitReload || doctorSettings.matchWaitReason(d, true)) {
+                      return notice('Ekran veya bildirim değişti · Yenilenmedi');
+                    }
+                    item.awaitReload = Date.now();
+                    window.location.reload();
+                  } catch { notice('Bildirim doğrulanamadı · Yenilenmedi'); }
+                };
+              }
               item.edit = edit;
               return;
             }
@@ -883,7 +912,7 @@
   };
   const inspectFields = (linkOnly = false) => {
     document.getElementById('form-teknik-panel')?.remove();
-    const report = { version: '3.6.65', fields: [], saveButtons: [], choices: [], actions: [], tabs: [], editors: [], diagnosisStructure: [], dischargeStructure: [], supplyStructure: [], supplyChoices: [], headerBindings: [], diagnosisEditorStructure: [], linkProbe: linkOnly };
+    const report = { version: '3.6.66', fields: [], saveButtons: [], choices: [], actions: [], tabs: [], editors: [], diagnosisStructure: [], dischargeStructure: [], supplyStructure: [], supplyChoices: [], headerBindings: [], diagnosisEditorStructure: [], linkProbe: linkOnly };
     for (const { doc, path } of frameDocuments()) {
       report.headerBindings.push(...collectLinkBindings(doc, path));
       report.diagnosisEditorStructure.push(...collectDiagnosisEditorStructure(doc, path));
@@ -988,7 +1017,7 @@
     panel.id = 'form-teknik-panel';
     panel.style.cssText = 'position:fixed;inset:10% 10%;z-index:2147483647;background:white;color:black;padding:20px;border:2px solid #333;box-shadow:0 4px 20px #0008;font:14px Arial;display:flex;flex-direction:column;gap:12px';
     const heading = document.createElement('strong');
-    heading.textContent = linkOnly ? 'Başvuru eşleştirme raporu — 3.6.65' : 'Alan tanıma raporu — 3.6.65';
+    heading.textContent = linkOnly ? 'Başvuru eşleştirme raporu — 3.6.66' : 'Alan tanıma raporu — 3.6.66';
     const note = document.createElement('div');
     note.textContent = linkOnly ? 'Bağlantı hazırlığı: yalnızca alan yapısı çıkarıldı. TC/başvuru değerleri rapora eklenmez. İki profil henüz bağlı değil; işlem veya kayıt yapılmadı.' : 'Yalnızca hedef alanların teknik bilgileri. Alan değerleri ve hasta bilgileri rapora eklenmez. Rapor otomatik gönderilmez.';
     const output = document.createElement('textarea');
@@ -1295,7 +1324,7 @@
       if (afterSave) void afterSave();
       // Kaydet sonucunu HBYS gösterir; ek bilgi penceresi açma.
     } catch (error) {
-      alert('[3.6.65] ' + (saveClicked ? 'Kaydet işleminin sonucunu ekrandan kontrol et. ' : shortcutName + ' durdu: ') +
+      alert('[3.6.66] ' + (saveClicked ? 'Kaydet işleminin sonucunu ekrandan kontrol et. ' : shortcutName + ' durdu: ') +
         error.message);
     } finally {
       activeFields = null;
@@ -1720,7 +1749,7 @@
       uniqueAction(root, 'kaydet').click();
       if (selection?.paired) selection.sent();
     } catch (error) {
-      if (!selection || selection.paired) alert('[3.6.65] Poliklinik: ' + error.message +
+      if (!selection || selection.paired) alert('[3.6.66] Poliklinik: ' + error.message +
         (selection?.paired ? ' Kısmi işlem olabilir. Tekrar denemeden önce HBYS kaydını kontrol et.' : ''));
       else console.warn('[Form Doldur] Çift Shift: Poliklinik işlemi durdu.');
     } finally {
@@ -1974,7 +2003,7 @@
       }, 'Kod bir kez gönderildi; listede eklenmesi doğrulanamadı. Tekrar seçmeden önce Hizmet Listesi’ni kontrol et.');
       return true;
     } catch (error) {
-      alert('[3.6.65] Makro: ' + error.message +
+      alert('[3.6.66] Makro: ' + error.message +
         (sent ? ' Kod otomatik yeniden gönderilmedi.' : ' Kod gönderilmedi.'));
       return false;
     } finally {
@@ -2071,7 +2100,7 @@
         completed++;
       }
     } catch (error) {
-      alert('[3.6.65] Makro: ' + error.message);
+      alert('[3.6.66] Makro: ' + error.message);
     } finally {
       shortcutBusy = false;
       macroBatchActive = false;
@@ -2174,7 +2203,7 @@
       macroMenu = panel;
       document.body.appendChild(panel);
     } catch (error) {
-      alert('[3.6.65] Makro: ' + error.message);
+      alert('[3.6.66] Makro: ' + error.message);
     } finally {
       macroMenuOpening = false;
     }
@@ -2250,7 +2279,7 @@
       if (!message) throw new Error('Bilinmeyen yerel test yanıtı.');
       alert(message + '\nBu yalnızca gönderilen örneklerin karşılaştırmasıdır; canlı hasta takibi veya kayıt yapılmaz.');
     } catch (error) {
-      alert('[3.6.65] Profil testi: ' + error.message);
+      alert('[3.6.66] Profil testi: ' + error.message);
     } finally {
       linkComparisonBusy = false;
     }
@@ -2613,7 +2642,7 @@
       verify();
       save.click();
     } catch (error) {
-      alert('[3.6.65] Tanı: ' + error.message + (mutationStarted ?
+      alert('[3.6.66] Tanı: ' + error.message + (mutationStarted ?
         ' Tanı listesinde kısmi değişiklik olabilir; yeniden denemeden önce kontrol et.' : ''));
     } finally {
       shortcutBusy = false;
@@ -2757,7 +2786,7 @@
       document.body.appendChild(panel);
       numberInput.focus();
     } catch (error) {
-      alert('[3.6.65] Tanı: ' + error.message);
+      alert('[3.6.66] Tanı: ' + error.message);
     } finally {
       diagnosisMenuOpening = false;
     }
