@@ -16,7 +16,7 @@ def send(request):
     path = request['url'].split('/')[-1]
     data = request['data']
     assert path in ('status', 'send', 'check')
-    assert not data or data in ('100', '200', '300')
+    assert not data or data in ('0', '100', '200', '300')
     if path == 'send':
         assert pending is None
         pending = data
@@ -41,6 +41,11 @@ with sync_playwright() as p:
         t.evaluate('window.GM_getValue=(k,d)=>k.endsWith("test-key")?window.localTestKey:d;window.queries=0;window.menu=[];window.confirm=()=>true;window.GM_registerMenuCommand=(s,f)=>{menu.push(f);menu[s]=f};window.GM_xmlhttpRequest=x=>x.method==="GET"?x.onload({status:200,responseText:window.src}):send(JSON.parse(JSON.stringify(x))).then(x.onload);true;')
         t.evaluate("s=>{window.src=s}",open("form-doldur.app.js").read()+"\nwindow.api=formDoldurSettings")
         t.evaluate('k=>{window.localTestKey=k}',key)
+        t.evaluate("""document.addEventListener('click',e=>{
+          if(!e.target.closest('button[onclick]')) return;
+          const grid=document.querySelector('.x-grid');
+          if(grid){grid.setAttribute('aria-busy','true');setTimeout(()=>grid.removeAttribute('aria-busy'),180)}
+        },true)""")
         t.add_script_tag(content=open("form-doldur.user.js").read())
         return t
     right=tab("pol.triaj",100,0)
@@ -59,30 +64,22 @@ with sync_playwright() as p:
     left.wait_for_timeout(1500)
     assert right.evaluate("queries")==0
     left.evaluate("""document.querySelector('.x-grid').insertAdjacentHTML('beforeend','<div class=x-grid-row><span class=x-grid-cell-inner>Enjeksiyon</span><span class=x-grid-cell-inner>12</span></div>')""")
-    left.get_by_text("İşlem No gönderildi").wait_for(timeout=4500)
+    left.get_by_text("Seçim bildirimi gönderildi").wait_for(timeout=4500)
+    assert pending=="0"
     right.wait_for_function("performance.getEntriesByType('navigation')[0].type==='reload'",timeout=6500)
     install(right)
     right.evaluate("""document.body.insertAdjacentHTML('beforeend','<div class=x-grid><span class=x-column-header-text>Kabul</span><span class=x-column-header-text>Sevk Tarihi</span><span class=x-column-header-text>Adı Soyadı</span><div class="x-grid-row x-grid-row-selected"><span role=gridcell>Demo</span></div></div>')""")
-    right.get_by_text("Eşleşmedi").wait_for(timeout=7000)
-    left.evaluate("""()=>{document.querySelector(".x-grid-row").remove();const f=document.querySelector(".x-form-item input");f.value="";api.beforeRegistrationSave(document,"Enjeksiyon")();f.value="300";document.querySelector(".x-grid").insertAdjacentHTML("beforeend",'<div class=x-grid-row><span class=x-grid-cell-inner>Enjeksiyon</span><span class=x-grid-cell-inner>13</span></div>')}""")
-    left.get_by_text("Gönderim sırasında").wait_for(timeout=3000)
-    right.locator('.x-form-item [readonly]').evaluate("e=>e.value='200'")
-    right.get_by_text("Başvuru eşleşti").wait_for(timeout=5000)
-    assert right.evaluate("queries")==0
-    right.evaluate("window.previousPage=true")
-    left.evaluate("""()=>{api.beforeRegistrationSave(document,"Enjeksiyon")()}""")
-    left.get_by_text("Gönderilmedi").wait_for(timeout=2000)
-    right.wait_for_function("!window.previousPage",timeout=6500)
-    install(right)
-    right.evaluate("""document.body.insertAdjacentHTML('beforeend','<div class=x-grid><span class=x-column-header-text>Kabul</span><span class=x-column-header-text>Sevk Tarihi</span><span class=x-column-header-text>Adı Soyadı</span><div class="x-grid-row x-grid-row-selected"><span role=gridcell>Demo</span></div></div>')""")
-    right.locator('.x-form-item [readonly]').evaluate("e=>e.value='300'")
-    right.get_by_text("Başvuru eşleşti").wait_for(timeout=6000)
-    right.locator('.x-form-item [readonly]').evaluate("e=>e.value='301'")
-    right.get_by_text("Başvuru eşleşti").wait_for(state="hidden",timeout=1000)
-    assert right.evaluate('queries')==0
-    assert serial == 2 and pending is None
-    print("PASS")
+    right.evaluate("""() => {
+      document.querySelector(".x-form-item input").value="";
+      window.picks=0;
+      document.querySelector(".x-grid-row").onclick=()=>window.picks++;
+    }""")
+    right.get_by_text("İlk satır seçildi").wait_for(timeout=7500)
+    assert right.evaluate("queries===1 && picks===1") and pending is None
+    assert not right.get_by_role("button",name="Alt+4 işlemini incele").count()
+    print("F5 + Shift selection without encounter number PASS")
 
+    # Compatibility with older registration senders.
     # Mixed admission states. Do not submit clinical data from a matching event.
     right.evaluate("""() => {
       window.reviews=[]; window.errors=[]; window.accepts=0;
@@ -200,7 +197,7 @@ with sync_playwright() as p:
     assert right.evaluate("refreshes===0")
     right.evaluate("document.querySelector('#cover').style.cssText='position:fixed;bottom:0;right:0;width:20px;height:20px'")
     right.get_by_text("Eşleşmedi").wait_for(timeout=7000)
-    assert right.evaluate("refreshes===0 && saves===1 && accepts===1")
+    assert right.evaluate("refreshes===1 && saves===1 && accepts===1")
     print("Nested grid, alert guard and F5 resume PASS")
 
     right.locator("textarea").fill("demo")
@@ -225,5 +222,5 @@ with sync_playwright() as p:
       row.onclick=()=>{window.picks++;no.value="100";row.classList.add('x-grid-row-selected')};
     }""")
     right.get_by_text("Başvuru eşleşti").wait_for(timeout=7000)
-    assert right.evaluate("picks===1 && queries===0")
+    assert right.evaluate("picks===1 && queries===1")
     print("Manual reload during interaction PASS")

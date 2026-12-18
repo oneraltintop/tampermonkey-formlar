@@ -1,4 +1,4 @@
-// Form Doldur uygulaması — sürüm 3.6.62
+// Form Doldur uygulaması — sürüm 3.6.63
 (() => {
   'use strict';
   if (!['http:', 'https:'].includes(location.protocol)) return;
@@ -190,10 +190,10 @@
         }
         const state = await call('status');
         if (waiting[0] !== entry || manual || !enabledHere() || state.live || Date.now() >= entry.until) return;
-        await call('send', entry.number);
+        await call('send', '0'); // Selection signal only, no encounter identifier.
         if (waiting[0] !== entry) return;
         waiting.shift();
-        notice('İşlem No gönderildi' + (waiting.length ? ' · Bekleyen ' + waiting.length : ''));
+        notice('Seçim bildirimi gönderildi' + (waiting.length ? ' · Bekleyen ' + waiting.length : ''));
       } catch (e) {
         if (!entry.warned) notice('Gönderim bekliyor · ' + (typeof e === 'string' ? e : 'EXE bağlantısı'));
         entry.warned = true;
@@ -351,13 +351,16 @@
       return flags.size === 1 ? [...flags][0] : 'unknown';
     }
     const docStyle = e => e.ownerDocument.defaultView.getComputedStyle(e);
-    function firstVisit(grid) {
-      return all(grid, '.x-grid-row,.x-grid3-row,.x-grid-item,[role=row]').find(row =>
-        row.closest('.x-grid,.x-grid-panel') === grid &&
-        !row.matches('.x-grid-group-hd,.x-grid-row-summary,.x-grid-rowbody-tr') &&
-        row.querySelector('.x-grid-cell-inner,.x-grid3-cell-inner,[role=gridcell],td')) || null;
-    }
+    const firstVisit = grid => shiftRows(grid)[0] || null;
     async function selectFirst(doc, grid, item, current) {
+      const valid = () => current() && item.interaction === lastInteraction && grid.isConnected;
+      try {
+        await refreshShiftList(doc, grid, () => false, true, valid);
+      } catch (error) {
+        item.prompted = true;
+        notice('Çift Shift · ' + error.message);
+        return;
+      }
       const until = Date.now() + 6500;
       let stable = null;
       while (Date.now() < until) {
@@ -376,12 +379,10 @@
                   item.interaction !== lastInteraction || firstVisit(grid) !== row ||
                   row.textContent !== stable.text || pairingGrids(doc)[0] !== grid) return;
               item.target = selectionStamp(row);
-              if (selected(doc) !== row) {
-                item.before = selectionStamp(selected(doc));
-                item.previous = field(true).value.trim();
-                clickVisitRow(doc, row);
-              }
-              notice('İlk satır · İşlem No kontrol ediliyor');
+              item.before = selectionStamp(selected(doc));
+              item.previous = field(true).value.trim();
+              clickVisitRow(doc, row);
+              notice('Çift Shift · İlk satıra tıklandı');
               return;
             }
           } else stable = null;
@@ -444,7 +445,7 @@
       if (event.isTrusted) review.launch();
       return true;
     };
-    const versionLabel = '3.6.62 · ';
+    const versionLabel = '3.6.63 · ';
     let readyShown = false;
     let fieldWarning = '';
     const startup = Date.now();
@@ -541,8 +542,18 @@
           item.previous = f.value.trim();
           item.clicked = true;
           item.queryLabel = 'F5';
-          notice('F5 · İlk satır bekleniyor');
+          notice('F5 · Çift Shift · Liste yenileniyor');
           await selectFirst(d, grid, item, current);
+          // Acknowledge only a selection signal. Older senders still require matching.
+          const ack = await call('check', '0', item.id);
+          if (ack.match && ack.serial === item.id) {
+            item.done = true;
+            if (!item.target || !current()) return;
+            await delay(450);
+            notice(sameRow(d, item.target) && firstVisit(grid) === item.target[0]
+              ? 'İlk satır seçildi · Hastayı kontrol et · Alt+4'
+              : 'Seçim doğrulanamadı · Hastayı elle seç');
+          }
           return;
         }
         // Yenileme veya seçim başarısızsa yalnızca bilinçli elle seçimden sonra karşılaştır.
@@ -835,7 +846,7 @@
   };
   const inspectFields = (linkOnly = false) => {
     document.getElementById('form-teknik-panel')?.remove();
-    const report = { version: '3.6.62', fields: [], saveButtons: [], choices: [], actions: [], tabs: [], editors: [], diagnosisStructure: [], dischargeStructure: [], supplyStructure: [], supplyChoices: [], headerBindings: [], diagnosisEditorStructure: [], linkProbe: linkOnly };
+    const report = { version: '3.6.63', fields: [], saveButtons: [], choices: [], actions: [], tabs: [], editors: [], diagnosisStructure: [], dischargeStructure: [], supplyStructure: [], supplyChoices: [], headerBindings: [], diagnosisEditorStructure: [], linkProbe: linkOnly };
     for (const { doc, path } of frameDocuments()) {
       report.headerBindings.push(...collectLinkBindings(doc, path));
       report.diagnosisEditorStructure.push(...collectDiagnosisEditorStructure(doc, path));
@@ -940,7 +951,7 @@
     panel.id = 'form-teknik-panel';
     panel.style.cssText = 'position:fixed;inset:10% 10%;z-index:2147483647;background:white;color:black;padding:20px;border:2px solid #333;box-shadow:0 4px 20px #0008;font:14px Arial;display:flex;flex-direction:column;gap:12px';
     const heading = document.createElement('strong');
-    heading.textContent = linkOnly ? 'Başvuru eşleştirme raporu — 3.6.62' : 'Alan tanıma raporu — 3.6.62';
+    heading.textContent = linkOnly ? 'Başvuru eşleştirme raporu — 3.6.63' : 'Alan tanıma raporu — 3.6.63';
     const note = document.createElement('div');
     note.textContent = linkOnly ? 'Bağlantı hazırlığı: yalnızca alan yapısı çıkarıldı. TC/başvuru değerleri rapora eklenmez. İki profil henüz bağlı değil; işlem veya kayıt yapılmadı.' : 'Yalnızca hedef alanların teknik bilgileri. Alan değerleri ve hasta bilgileri rapora eklenmez. Rapor otomatik gönderilmez.';
     const output = document.createElement('textarea');
@@ -1247,7 +1258,7 @@
       if (afterSave) void afterSave();
       // Kaydet sonucunu HBYS gösterir; ek bilgi penceresi açma.
     } catch (error) {
-      alert('[3.6.62] ' + (saveClicked ? 'Kaydet işleminin sonucunu ekrandan kontrol et. ' : shortcutName + ' durdu: ') +
+      alert('[3.6.63] ' + (saveClicked ? 'Kaydet işleminin sonucunu ekrandan kontrol et. ' : shortcutName + ' durdu: ') +
         error.message);
     } finally {
       activeFields = null;
@@ -1672,7 +1683,7 @@
       uniqueAction(root, 'kaydet').click();
       if (selection?.paired) selection.sent();
     } catch (error) {
-      if (!selection || selection.paired) alert('[3.6.62] Poliklinik: ' + error.message +
+      if (!selection || selection.paired) alert('[3.6.63] Poliklinik: ' + error.message +
         (selection?.paired ? ' Kısmi işlem olabilir. Tekrar denemeden önce HBYS kaydını kontrol et.' : ''));
       else console.warn('[Form Doldur] Çift Shift: Poliklinik işlemi durdu.');
     } finally {
@@ -1926,7 +1937,7 @@
       }, 'Kod bir kez gönderildi; listede eklenmesi doğrulanamadı. Tekrar seçmeden önce Hizmet Listesi’ni kontrol et.');
       return true;
     } catch (error) {
-      alert('[3.6.62] Makro: ' + error.message +
+      alert('[3.6.63] Makro: ' + error.message +
         (sent ? ' Kod otomatik yeniden gönderilmedi.' : ' Kod gönderilmedi.'));
       return false;
     } finally {
@@ -2023,7 +2034,7 @@
         completed++;
       }
     } catch (error) {
-      alert('[3.6.62] Makro: ' + error.message);
+      alert('[3.6.63] Makro: ' + error.message);
     } finally {
       shortcutBusy = false;
       macroBatchActive = false;
@@ -2126,7 +2137,7 @@
       macroMenu = panel;
       document.body.appendChild(panel);
     } catch (error) {
-      alert('[3.6.62] Makro: ' + error.message);
+      alert('[3.6.63] Makro: ' + error.message);
     } finally {
       macroMenuOpening = false;
     }
@@ -2202,7 +2213,7 @@
       if (!message) throw new Error('Bilinmeyen yerel test yanıtı.');
       alert(message + '\nBu yalnızca gönderilen örneklerin karşılaştırmasıdır; canlı hasta takibi veya kayıt yapılmaz.');
     } catch (error) {
-      alert('[3.6.62] Profil testi: ' + error.message);
+      alert('[3.6.63] Profil testi: ' + error.message);
     } finally {
       linkComparisonBusy = false;
     }
@@ -2565,7 +2576,7 @@
       verify();
       save.click();
     } catch (error) {
-      alert('[3.6.62] Tanı: ' + error.message + (mutationStarted ?
+      alert('[3.6.63] Tanı: ' + error.message + (mutationStarted ?
         ' Tanı listesinde kısmi değişiklik olabilir; yeniden denemeden önce kontrol et.' : ''));
     } finally {
       shortcutBusy = false;
@@ -2709,7 +2720,7 @@
       document.body.appendChild(panel);
       numberInput.focus();
     } catch (error) {
-      alert('[3.6.62] Tanı: ' + error.message);
+      alert('[3.6.63] Tanı: ' + error.message);
     } finally {
       diagnosisMenuOpening = false;
     }
@@ -2809,6 +2820,58 @@
       }));
     }
   }
+  function shiftRows(grid) {
+      const gridSelector = '.x-grid, .x-grid-panel';
+      return [...grid.querySelectorAll('.x-grid-row, .x-grid3-row, .x-grid-item')]
+        .filter(row => row.closest(gridSelector) === grid && row.getClientRects().length &&
+          !row.matches('.x-grid-group-hd, .x-grid-row-summary, .x-grid-rowbody-tr'));
+  }
+  async function refreshShiftList(doc, grid, openDialog, afterReload = false, valid = () => true) {
+      const rows = () => shiftRows(grid);
+      const gridSelector = ".x-grid, .x-grid-panel";
+      const loading = () => grid.getAttribute('aria-busy') === 'true' ||
+        [...grid.querySelectorAll('.x-mask, .x-mask-msg')].some(shown);
+      if (loading()) throw new Error('Hasta listesi yükleniyor. Yükleme bitince tekrar dene.');
+      const refreshButtons = new Set();
+      for (const icon of grid.querySelectorAll('.x-tbar-loading, .x-tbar-refresh, [data-qtip], [title], [aria-label]')) {
+        const labels = ['data-qtip', 'title', 'aria-label'].map(name => cleanLabel(icon.getAttribute(name) || ''));
+        if (!icon.matches('.x-tbar-loading, .x-tbar-refresh') &&
+            !labels.some(label => ['yenile', 'listeyi yenile', 'sayfayı yenile', 'refresh'].includes(label))) continue;
+        const button = icon.closest('a[role="button"], button, .x-btn');
+        if (button?.closest(gridSelector) === grid && shown(button) &&
+            !button.closest('[disabled], [aria-disabled="true"], .x-item-disabled, .x-btn-disabled')) {
+          refreshButtons.add(button);
+        }
+      }
+      const query = outpatientActions(doc, 'sorgula');
+      const refresh = refreshButtons.size === 1 ? [...refreshButtons][0] :
+        refreshButtons.size === 0 && query.length === 1 ? query[0] : null;
+      if (!refresh && afterReload && refreshButtons.size === 0 && query.length === 0) {
+        return {first:rows()[0] || null};
+      }
+      if (!refresh || (afterReload && maskOver(refresh))) throw new Error('Hasta listesinin yenileme düğmesi bulunamadı.');
+      const before = rows()[0] || null;
+      let sawLoading = false;
+      let settledAt = 0;
+      let lastFirst;
+      refresh.click();
+      return waitUntil(() => {
+        if (!shown(grid) || openDialog() || !valid()) throw new Error('Poliklinik ekranı değişti. Hasta seçilmedi.');
+        if (loading()) {
+          sawLoading = true;
+          settledAt = 0;
+          return null;
+        }
+        const first = rows()[0] || null;
+        if (!sawLoading && first === before) return null;
+        if (!settledAt || first !== lastFirst) {
+          lastFirst = first;
+          settledAt = Date.now();
+          return null;
+        }
+        return Date.now() - settledAt >= 300 ? { first } : null;
+      }, 'Hasta listesinin yenilendiği doğrulanamadı. Hasta seçilmedi.');
+  }
   const refreshOutpatientPatients = async () => {
     if (outpatientListRefreshing || shortcutBusy || outpatientRunning || macroBatchActive ||
         macroMenu || diagnosisMenu || macroMenuOpening || diagnosisMenuOpening ||
@@ -2837,49 +2900,9 @@
       const openDialog = () => [...doc.querySelectorAll('.x-window, [role="dialog"], [role="alertdialog"]')]
         .some(dialog => !dialog.contains(grid) && shown(dialog));
       if (openDialog()) throw new Error('Önce açık HBYS penceresini kapat.');
-      const rows = () => [...grid.querySelectorAll('.x-grid-row, .x-grid3-row, .x-grid-item')]
-        .filter(row => row.closest(gridSelector) === grid && row.getClientRects().length &&
-          !row.matches('.x-grid-group-hd, .x-grid-row-summary, .x-grid-rowbody-tr'));
-      const loading = () => grid.getAttribute('aria-busy') === 'true' ||
-        [...grid.querySelectorAll('.x-mask, .x-mask-msg')].some(shown);
-      if (loading()) throw new Error('Hasta listesi yükleniyor. Yükleme bitince tekrar dene.');
-      const refreshButtons = new Set();
-      for (const icon of grid.querySelectorAll('.x-tbar-loading, .x-tbar-refresh, [data-qtip], [title], [aria-label]')) {
-        const labels = ['data-qtip', 'title', 'aria-label'].map(name => cleanLabel(icon.getAttribute(name) || ''));
-        if (!icon.matches('.x-tbar-loading, .x-tbar-refresh') &&
-            !labels.some(label => ['yenile', 'listeyi yenile', 'sayfayı yenile', 'refresh'].includes(label))) continue;
-        const button = icon.closest('a[role="button"], button, .x-btn');
-        if (button?.closest(gridSelector) === grid && shown(button) &&
-            !button.closest('[disabled], [aria-disabled="true"], .x-item-disabled, .x-btn-disabled')) {
-          refreshButtons.add(button);
-        }
-      }
-      const query = outpatientActions(doc, 'sorgula');
-      const refresh = refreshButtons.size === 1 ? [...refreshButtons][0] :
-        refreshButtons.size === 0 && query.length === 1 ? query[0] : null;
-      if (!refresh) throw new Error('Hasta listesinin yenileme düğmesi bulunamadı.');
-      const before = rows()[0] || null;
-      let sawLoading = false;
-      let settledAt = 0;
-      let lastFirst;
-      refresh.click();
-      const result = await waitUntil(() => {
-        if (!shown(grid) || openDialog()) throw new Error('Poliklinik ekranı değişti. Hasta seçilmedi.');
-        if (loading()) {
-          sawLoading = true;
-          settledAt = 0;
-          return null;
-        }
-        const first = rows()[0] || null;
-        if (!sawLoading && first === before) return null;
-        if (!settledAt || first !== lastFirst) {
-          lastFirst = first;
-          settledAt = Date.now();
-          return null;
-        }
-        return Date.now() - settledAt >= 300 ? { first } : null;
-      }, 'Hasta listesinin yenilendiği doğrulanamadı. Hasta seçilmedi.');
+      const result = await refreshShiftList(doc, grid, openDialog);
       if (result.first) {
+        const rows = () => shiftRows(grid);
         const previous = macroPatientRows(doc);
         const wasSelected = previous.length === 1 && previous[0] === result.first;
         const previousEncounter = readOutpatientEncounter(doc)?.value;
