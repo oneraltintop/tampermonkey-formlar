@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Form Doldur
 // @namespace    local.atv.form
-// @version      3.4.8
+// @version      3.4.9
 // @description  Hasta kayıt ekranında pencere kapatma kodunu GitHub'dan yükler.
 // @match        *://hbys.aydinism.gov.tr/hbys-web/desktop/desktop.html*
 // @updateURL    https://raw.githubusercontent.com/oneraltintop/tampermonkey-formlar/main/form-doldur.user.js
@@ -12,7 +12,6 @@
 // @grant        GM_setValue
 // @grant        GM_registerMenuCommand
 // @connect      api.github.com
-// @connect      127.0.0.1
 // @noframes
 // ==/UserScript==
 
@@ -38,35 +37,6 @@
   );
   const doctorSettingKey = 'form-doldur:duty-doctor';
   const doctorSettings = {
-    getLinkTestConfig: () => ({
-      role: GM_getValue('form-doldur:link-test-role', ''),
-      keyConfigured: /^[a-f0-9]{64}$/u.test(GM_getValue('form-doldur:link-test-key', ''))
-    }),
-    compareLinkFields: data => new Promise((resolve, reject) => {
-      const key = GM_getValue('form-doldur:link-test-key', '');
-      const role = GM_getValue('form-doldur:link-test-role', '');
-      if (!/^[a-f0-9]{64}$/u.test(key) || !['registration', 'outpatient'].includes(role)) {
-        reject(new Error('Bağlantı testi için profil görevi ve yerel anahtar ayarlanmalı.'));
-        return;
-      }
-      GM_xmlhttpRequest({
-        method: 'POST', url: 'http://127.0.0.1:8876/compare',
-        headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + key },
-        data: JSON.stringify({ role, client: data.client, tc: data.tc, encounter: data.encounter }),
-        timeout: 4000, anonymous: true,
-        onload: response => {
-          try {
-            if (response.status !== 200) throw new Error(response.status === 401 ?
-              'Yerel bağlantı anahtarı uyuşmuyor.' : 'Yerel program isteği kabul etmedi.');
-            const value = JSON.parse(response.responseText);
-            if (value.mode !== 'snapshot_only') throw new Error('Beklenen test programı yanıtı alınamadı.');
-            resolve(value);
-          } catch (error) { reject(error); }
-        },
-        onerror: () => reject(new Error('Yerel programla bağlantı kurulamadı. BASLAT dosyası açık mı?')),
-        ontimeout: () => reject(new Error('Yerel program yanıt vermedi.'))
-      });
-    }),
     getDutyDoctor: () => {
       const stored = GM_getValue(doctorSettingKey, 'Sevgi Sever');
       if (typeof stored !== 'string' || /[\r\n]/u.test(stored)) {
@@ -91,52 +61,9 @@
     alert('Nöbetçi doktor: ' + name + '. Alt+1, Alt+2 ve Alt+3 bu doktoru kullanacak. Sayfayı yenilemene gerek yok.');
   });
 
-  GM_registerMenuCommand('Bağlantı testi: yerel anahtarı gir', () => {
-    const value = prompt('BASLAT penceresindeki 64 karakterlik yerel anahtarı yapıştır. Buraya hasta bilgisi girme.');
-    if (value === null) return;
-    const key = value.trim();
-    if (!/^[a-f0-9]{64}$/u.test(key)) { alert('Yerel anahtar geçersiz. Eski ayar korundu.'); return; }
-    GM_setValue('form-doldur:link-test-key', key);
-    alert('Yerel test anahtarı kaydedildi. Sayfayı yenilemene gerek yok.');
-  });
-  for (const [role, label] of [['registration', 'Hasta Kabul'], ['outpatient', 'Poliklinik']]) {
-    GM_registerMenuCommand('Bağlantı testi: bu profil ' + label, () => {
-      GM_setValue('form-doldur:link-test-role', role);
-      alert('Bu profil ' + label + ' olarak ayarlandı. Ctrl+Alt+1 yalnızca eşleştirme testi yapacak.');
-    });
-  }
-
   if (!enabled) return;
   if (document.getElementById('a101-form-doldur') ||
       document.getElementById('a101-form-loader')) return;
-
-  // Yetkili işlemler yükleyicide kalır. Uygulamaya anahtar aktarılmaz.
-  doctorSettings.matchBridge = {
-    enabled: () => GM_getValue('form-doldur:auto-match', true),
-    setEnabled: on => GM_setValue('form-doldur:auto-match', on === true),
-    menu: (label, action) => GM_registerMenuCommand(label, action),
-    call(path, data = '', serial = 0) {
-      if (!['status', 'send', 'check'].includes(path) ||
-          (path === 'status' ? data !== '' : !/^[0-9]{1,20}$/.test(data)) ||
-          !Number.isSafeInteger(serial) || serial < 0) return Promise.reject('Geçersiz eşleme isteği');
-      const localKey = GM_getValue('form-doldur:link-test-key', '');
-      if (!/^[0-9a-f]{64}$/.test(localKey)) return Promise.reject('Yerel test anahtarı eksik');
-      return new Promise((resolve, reject) => GM_xmlhttpRequest({
-        method: 'POST', url: 'http://127.0.0.1:18477/' + path, redirect: 'error',
-        anonymous: true, timeout: 3000, data,
-        headers: {Authorization: 'Bearer ' + localKey, 'X-Serial': String(serial)},
-        onload: response => {
-          if (response.status !== 200) return reject(response.status === 409 ?
-            'Önceki test bekliyor' : 'EXE ve anahtarı kontrol et');
-          try { resolve(JSON.parse(response.responseText)); }
-          catch { reject('Yanıt geçersiz'); }
-        },
-        onerror: () => reject('EXE bağlantısı yok'),
-        ontimeout: () => reject('EXE yanıt vermedi')
-      }));
-    }
-  };
-
 
   const status = document.createElement('button');
   status.id = 'a101-form-loader';
@@ -205,7 +132,7 @@
               'Bu sayfa için form henüz hazırlanmadı');
             return;
           }
-          button.title = 'Yükleyici 3.4.8 · Uygulama ' + version[1] +
+          button.title = 'Yükleyici 3.4.9 · Uygulama ' + version[1] +
             ' · ' + ((Date.now() - start) / 1000).toFixed(1) + ' sn';
           status.remove();
         } catch (error) {
