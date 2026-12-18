@@ -1,4 +1,4 @@
-// Form Doldur uygulaması — sürüm 3.6.70
+// Form Doldur uygulaması — sürüm 3.6.71
 (() => {
   'use strict';
   if (!['http:', 'https:'].includes(location.protocol)) return;
@@ -218,7 +218,7 @@
   };
   const inspectFields = () => {
     document.getElementById('form-teknik-panel')?.remove();
-    const report = { version: '3.6.70', fields: [], saveButtons: [], choices: [], actions: [], tabs: [], editors: [], diagnosisStructure: [], dischargeStructure: [], supplyStructure: [], supplyChoices: [], headerBindings: [], diagnosisEditorStructure: [] };
+    const report = { version: '3.6.71', fields: [], saveButtons: [], choices: [], actions: [], tabs: [], editors: [], diagnosisStructure: [], dischargeStructure: [], supplyStructure: [], supplyChoices: [], headerBindings: [], diagnosisEditorStructure: [] };
     for (const { doc, path } of frameDocuments()) {
       report.headerBindings.push(...collectLinkBindings(doc, path));
       report.diagnosisEditorStructure.push(...collectDiagnosisEditorStructure(doc, path));
@@ -323,7 +323,7 @@
     panel.id = 'form-teknik-panel';
     panel.style.cssText = 'position:fixed;inset:10% 10%;z-index:2147483647;background:white;color:black;padding:20px;border:2px solid #333;box-shadow:0 4px 20px #0008;font:14px Arial;display:flex;flex-direction:column;gap:12px';
     const heading = document.createElement('strong');
-    heading.textContent = 'Alan tanıma raporu — 3.6.70';
+    heading.textContent = 'Alan tanıma raporu — 3.6.71';
     const note = document.createElement('div');
     note.textContent = 'Yalnızca hedef alanların teknik bilgileri. Alan değerleri ve hasta bilgileri rapora eklenmez. Rapor otomatik gönderilmez.';
     const output = document.createElement('textarea');
@@ -623,7 +623,7 @@
       saves[0].click();
       // Kaydet sonucunu HBYS gösterir; ek bilgi penceresi açma.
     } catch (error) {
-      alert('[3.6.70] ' + (saveClicked ? 'Kaydet işleminin sonucunu ekrandan kontrol et. ' : shortcutName + ' durdu: ') +
+      alert('[3.6.71] ' + (saveClicked ? 'Kaydet işleminin sonucunu ekrandan kontrol et. ' : shortcutName + ' durdu: ') +
         error.message);
     } finally {
       activeFields = null;
@@ -1075,7 +1075,7 @@
       }
       uniqueAction(root, 'kaydet').click();
     } catch (error) {
-      if (!selection) alert("[3.6.70] Poliklinik: " + error.message);
+      if (!selection) alert("[3.6.71] Poliklinik: " + error.message);
       else console.warn('[Form Doldur] Çift Shift: Poliklinik işlemi durdu.');
     } finally {
       release();
@@ -1328,7 +1328,7 @@
       }, 'Kod bir kez gönderildi; listede eklenmesi doğrulanamadı. Tekrar seçmeden önce Hizmet Listesi’ni kontrol et.');
       return true;
     } catch (error) {
-      alert('[3.6.70] Makro: ' + error.message +
+      alert('[3.6.71] Makro: ' + error.message +
         (sent ? ' Kod otomatik yeniden gönderilmedi.' : ' Kod gönderilmedi.'));
       return false;
     } finally {
@@ -1425,7 +1425,7 @@
         completed++;
       }
     } catch (error) {
-      alert('[3.6.70] Makro: ' + error.message);
+      alert('[3.6.71] Makro: ' + error.message);
     } finally {
       shortcutBusy = false;
       macroBatchActive = false;
@@ -1528,7 +1528,7 @@
       macroMenu = panel;
       document.body.appendChild(panel);
     } catch (error) {
-      alert('[3.6.70] Makro: ' + error.message);
+      alert('[3.6.71] Makro: ' + error.message);
     } finally {
       macroMenuOpening = false;
     }
@@ -1537,79 +1537,68 @@
     (['Digit5', 'Numpad5'].includes(event.code) || event.key === '5' || event.keyCode === 53 || event.keyCode === 101);
 
   const diagnosisFavorites = [
-  {
-    "code": "J06.9",
-    "label": "Akut üst solunum yolu enfeksiyonu"
-  },
-  {
-    "code": "M79.9",
-    "label": "Yumuşak doku bozukluğu"
-  },
-  {
-    "code": "M54.5",
-    "label": "Bel ağrısı"
-  },
-  {
-    "code": "T78.4",
-    "label": "Alerji"
-  },
-  {
-    "code": "R42",
-    "label": "Baş dönmesi"
-  },
-  {
-    "code": "R51",
-    "label": "Baş ağrısı"
-  },
-  {
-    "code": "K52.9",
-    "label": "Gastroenterit ve kolit"
-  },
-  {
-    "code": "R11",
-    "label": "Bulantı ve kusma"
-  },
-  {
-    "code": "R10.4",
-    "label": "Karın ağrısı"
-  },
-  {
-    "code": "R07.4",
-    "label": "Göğüs ağrısı"
-  },
-  {
-    "code": "K02.9",
-    "label": "Diş çürüğü"
-  },
-  {
-    "code": "R00.2",
-    "label": "Çarpıntı"
-  },
-  {
-    "code": "H60.9",
-    "label": "Otitis eksterna"
-  },
-  {
-    "code": "I10",
-    "label": "Esansiyel hipertansiyon"
-  },
-  {
-    "code": "H66.9",
-    "label": "Otitis media"
-  },
-  {
-    "code": "F41.9",
-    "label": "Anksiyete bozukluğu"
-  },
-  {
-    "code": "M79.1",
-    "label": "Miyalji"
-  },
-  {
-    "code": "R50.9",
-    "label": "Ateş"
-  }
-];
+    { code: 'J06.9', label: 'Akut üst solunum yolu enfeksiyonu' },
+    { code: 'M79.9', label: 'Yumuşak doku bozukluğu' },
+    { code: 'M54.5', label: 'Bel ağrısı' },
+    { code: 'T78.4', label: 'Alerji' },
+    { code: 'R42', label: 'Baş dönmesi' },
+    { code: 'R51', label: 'Baş ağrısı' },
+    { code: 'K52.9', label: 'Gastroenterit ve kolit' },
+    { code: 'R11', label: 'Bulantı ve kusma' },
+    { code: 'R10.4', label: 'Karın ağrısı' },
+    { code: 'R07.4', label: 'Göğüs ağrısı' },
+    { code: 'K02.9', label: 'Diş çürüğü' },
+    { code: 'R00.2', label: 'Çarpıntı' },
+    { code: 'H60.9', label: 'Otitis eksterna' },
+    { code: 'I10', label: 'Esansiyel hipertansiyon' },
+    { code: 'H66.9', label: 'Otitis media' },
+    { code: 'F41.9', label: 'Anksiyete bozukluğu' },
+    { code: 'M79.1', label: 'Miyalji' },
+    { code: 'R50.9', label: 'Ateş' },
+    { code: 'R05', label: 'Öksürük' },
+    { code: 'R07.0', label: 'Boğaz ağrısı' },
+    { code: 'J00', label: 'Akut nazofarenjit' },
+    { code: 'J02.9', label: 'Akut farenjit, tanımlanmamış' },
+    { code: 'J03.9', label: 'Akut tonsillit, tanımlanmamış' },
+    { code: 'J01.9', label: 'Akut sinüzit, tanımlanmamış' },
+    { code: 'J04.0', label: 'Akut larenjit' },
+    { code: 'J20.9', label: 'Akut bronşit, tanımlanmamış' },
+    { code: 'J18.9', label: 'Pnömoni, tanımlanmamış' },
+    { code: 'J45.9', label: 'Astım, tanımlanmamış' },
+    { code: 'R06.0', label: 'Dispne' },
+    { code: 'R04.0', label: 'Burun kanaması' },
+    { code: 'R00.0', label: 'Taşikardi, tanımlanmamış' },
+    { code: 'R55', label: 'Senkop ve kollaps' },
+    { code: 'R53', label: 'Halsizlik ve yorgunluk' },
+    { code: 'G43.9', label: 'Migren, tanımlanmamış' },
+    { code: 'M54.2', label: 'Boyun ağrısı' },
+    { code: 'M25.5', label: 'Eklem ağrısı' },
+    { code: 'M79.6', label: 'Ekstremite ağrısı' },
+    { code: 'S93.4', label: 'Ayak bileği burkulması ve zorlanması' },
+    { code: 'S61.9', label: 'El bileği ve elin açık yarası, tanımlanmamış' },
+    { code: 'L50.9', label: 'Ürtiker, tanımlanmamış' },
+    { code: 'L29.9', label: 'Kaşıntı, tanımlanmamış' },
+    { code: 'H10.9', label: 'Konjonktivit, tanımlanmamış' },
+    { code: 'H92.0', label: 'Kulak ağrısı' },
+    { code: 'N39.0', label: 'İdrar yolu enfeksiyonu, yeri tanımlanmamış' },
+    { code: 'R30.0', label: 'Dizüri' },
+    { code: 'N23', label: 'Renal kolik, tanımlanmamış' },
+    { code: 'K29.7', label: 'Gastrit, tanımlanmamış' },
+    { code: 'K21.9', label: 'Özofajitsiz gastroözofageal reflü' },
+    { code: 'K59.0', label: 'Kabızlık' },
+    { code: 'R19.7', label: 'İshal, tanımlanmamış' }
+  ];
+  const orderKey = 'form-doldur:diagnosis-order-v1';
+  const loadDiagnosisOrder = () => {
+    try {
+      const codes = JSON.parse(localStorage.getItem(orderKey));
+      const catalog = new Map(diagnosisFavorites.map(item => [item.code, item]));
+      if (Array.isArray(codes) && codes.length === catalog.size &&
+          new Set(codes).size === catalog.size && codes.every(code => catalog.has(code)))
+        return codes.map(code => catalog.get(code));
+    } catch { /* Storage unavailable or corrupt. Use the built-in list. */ }
+    return diagnosisFavorites.slice();
+  };
   let diagnosisMenu = null;
   let diagnosisMenuSubmit = null;
   let diagnosisMenuOpening = false;
@@ -1893,7 +1882,7 @@
       verify();
       save.click();
     } catch (error) {
-      alert('[3.6.70] Tanı: ' + error.message + (mutationStarted ?
+      alert('[3.6.71] Tanı: ' + error.message + (mutationStarted ?
         ' Tanı listesinde kısmi değişiklik olabilir; yeniden denemeden önce kontrol et.' : ''));
     } finally {
       shortcutBusy = false;
@@ -1957,7 +1946,6 @@
       const selected = new Map();
       const chosenLabel = document.createElement('div');
       chosenLabel.textContent = 'Yeni tanı seçilmedi.';
-      const rendered = [];
       const submit = document.createElement('button');
       submit.type = 'button';
       submit.textContent = rows.length ? 'Seçilen tanıyla değiştir ve kaydet' : 'Tanıyı ekle ve kaydet';
@@ -1968,36 +1956,124 @@
         chosenLabel.textContent = selected.size ?
           'Seçilen tanılar (' + selected.size + '): ' + [...selected.keys()].join(', ') : 'Yeni tanı seçilmedi.';
       };
-      for (const [index, item] of diagnosisFavorites.entries()) {
-        const button = document.createElement('button');
-        button.type = 'button';
-        button.textContent = (index + 1) + '. ' + item.code + ' · ' + item.label;
-        button.style.cssText = 'min-height:44px;padding:9px;text-align:left;border:2px solid #c4ced8;border-radius:6px;background:#f4f6f8;color:#111;cursor:pointer';
-        button.setAttribute('aria-pressed', 'false');
-        button.onclick = () => {
-          const wasSelected = selected.has(item.code);
-          selected.clear();
-          if (!wasSelected) selected.set(item.code, item);
-          for (const entry of rendered) {
-            const active = selected.has(entry.item.code);
-            entry.button.setAttribute('aria-pressed', String(active));
-            entry.button.style.backgroundColor = active ? '#176b48' : '#f4f6f8';
-            entry.button.style.color = active ? '#fff' : '#111';
-          }
-          update();
-        };
-        rendered.push({ item, button });
-        buttons.appendChild(button);
-      }
-      search.oninput = () => {
-        const query = normalize(search.value);
-        const codeQuery = diagnosisCodeText(search.value);
-        for (const entry of rendered) {
-          entry.button.hidden = !diagnosisCodeText(entry.item.code).includes(codeQuery) &&
-            !normalize(entry.item.label).includes(query);
-        }
-        update();
+      let order = loadDiagnosisOrder();
+      let draft = null, source = null, expanded = false;
+      const toolbar = document.createElement('div');
+      toolbar.style.cssText = 'display:flex;gap:6px;flex-wrap:wrap';
+      const action = (text, fn) => {
+        const b = document.createElement('button');
+        b.type = 'button';
+        b.textContent = text;
+        b.style.cssText = 'padding:8px 12px;border:1px solid #285c8c;border-radius:6px;background:#eef6ff;color:#15395d;cursor:pointer';
+        b.onclick = fn;
+        toolbar.append(b);
+        return b;
       };
+      const fold = text => text.toLocaleLowerCase('tr-TR').replace(/ı/g,'i')
+        .normalize('NFD').replace(/[\u0300-\u036f.\s]/g,'');
+      const render = () => {
+        const list = draft || order;
+        const query = fold(search.value);
+        buttons.replaceChildren();
+        buttons.scrollTop = 0;
+        panel.dataset.editing = String(!!draft);
+        save.disabled = !!source;
+        submit.hidden = !!draft;
+        submit.disabled = !!draft || !selected.size || (rows.length > 0 && oldIndex < 0);
+        numberInput.disabled = !!draft;
+        oldSelect.disabled = !!draft || rows.length < 2;
+        showAll.hidden = !!draft;
+        showAll.textContent = expanded || query ? 'İlk 20' : 'Tümünü göster (50)';
+        edit.hidden = !!draft;
+        save.hidden = reset.hidden = cancel.hidden = !draft;
+        if (draft) {
+          chosenLabel.textContent = source ?
+            source.code + ' · Yer değiştireceği tanıyı seç.' : 'İki tanıya tıklayarak yerlerini değiştir. İlk 20 ana listede görünür.';
+        } else update();
+        for (const [index, item] of list.entries()) {
+          if (query ? !fold(item.code + ' ' + item.label).includes(query) : !draft && !expanded && index >= 20) continue;
+          const active = draft ? source === item : selected.has(item.code);
+          const b = document.createElement('button');
+          b.type = 'button';
+          b.textContent = (index + 1) + '. ' + item.code + ' · ' + item.label;
+          b.setAttribute('aria-pressed', String(active));
+          b.style.cssText = 'min-height:42px;padding:8px;text-align:left;border:1px solid #aac0d2;border-radius:6px;cursor:pointer;' +
+            (active ? 'background:#176b48;color:white' : 'background:#f4f7fa;color:#142e45');
+          b.onclick = () => {
+            const scroll = buttons.scrollTop;
+            if (draft) {
+              if (!source) { source = item; search.value = ''; }
+              else {
+                const from = draft.indexOf(source);
+                [draft[from],draft[index]] = [item,source];
+                source = null;
+                search.value = '';
+              }
+            } else {
+              selected.clear();
+              if (!active) selected.set(item.code,item);
+              numberInput.value = '';
+              numberStatus.textContent = hint;
+            }
+            render();
+            buttons.scrollTop = source ? 0 : scroll;
+          };
+          buttons.append(b);
+        }
+        if (!buttons.childElementCount) buttons.textContent = 'Eşleşen tanı bulunamadı.';
+      };
+      const hint = 'Numarayı yazıp Boşluk tuşuyla uygula ve kaydet.';
+      const showAll = action('Tümünü göster (50)', () => {
+        expanded = !expanded && !search.value;
+        search.value = '';
+        render();
+      });
+      const edit = action('Sırayı düzenle', () => {
+        draft = order.slice();
+        selected.clear();
+        numberInput.value = search.value = '';
+        numberStatus.textContent = 'Sadece favori sırası düzenleniyor. Hasta kaydı değişmez.';
+        render();
+      });
+      const finish = () => {
+        draft = source = null;
+        expanded = false;
+        search.value = '';
+        numberStatus.textContent = hint;
+        render();
+        numberInput.focus();
+      };
+      const save = action('Sırayı kaydet', () => {
+        if (!draft) return;
+        try { localStorage.setItem(orderKey, JSON.stringify(draft.map(item => item.code))); }
+        catch { numberStatus.textContent = 'Tarayıcı sıralamayı kaydedemedi.'; return; }
+        order = draft;
+        finish();
+        numberStatus.textContent = 'Sıra bu tarayıcı profiline kaydedildi.';
+      });
+      const reset = action('Varsayılan sıra', () => {
+        draft = diagnosisFavorites.slice();
+        source = null;
+        search.value = '';
+        render();
+      });
+      const cancel = action('Vazgeç', finish);
+      search.oninput = () => {
+        selected.clear();
+        numberInput.value = '';
+        if (!draft) numberStatus.textContent = hint;
+        render();
+      };
+      numberInput.oninput = () => {
+        search.value = '';
+        const item = order[Number(numberInput.value) - 1];
+        selected.clear();
+        render();
+        numberStatus.textContent = item ? item.code + ' · ' + item.label + ' — Boşluk ile kaydet' : hint;
+      };
+      buttons.style.cssText += ';overflow-y:auto;min-height:85px;grid-auto-rows:max-content';
+      panel.style.width = '860px';
+      render();
       oldSelect.onchange = () => { oldIndex = Number(oldSelect.value); update(); numberInput.focus(); };
       submit.onclick = () => {
         if (submit.disabled || !selected.size) return;
@@ -2011,7 +2087,8 @@
         if (event.repeat) return;
         const value = numberInput.value.trim();
         const number = /^[1-9][0-9]?$/u.test(value) ? Number(value) : 0;
-        const item = diagnosisFavorites[number - 1];
+        if (draft) return;
+        const item = order[number - 1];
         if (!item) {
           numberStatus.textContent = '1–' + diagnosisFavorites.length + ' arasında bir numara yaz.';
           numberInput.select();
@@ -2031,13 +2108,13 @@
       close.type = 'button';
       close.textContent = 'Kapat';
       close.onclick = closeDiagnosisMenu;
-      panel.append(heading, oldSelect, numberInput, numberStatus, search, chosenLabel, buttons, submit, close);
+      panel.append(heading, oldSelect, numberInput, numberStatus, toolbar, search, chosenLabel, buttons, submit, close);
       diagnosisMenu = panel;
       diagnosisMenuSubmit = submit;
       document.body.appendChild(panel);
       numberInput.focus();
     } catch (error) {
-      alert('[3.6.70] Tanı: ' + error.message);
+      alert('[3.6.71] Tanı: ' + error.message);
     } finally {
       diagnosisMenuOpening = false;
     }
@@ -2049,6 +2126,7 @@
     const escape = event.key === 'Escape' || event.code === 'Escape';
     const enter = event.key === 'Enter' || ['Enter', 'NumpadEnter'].includes(event.code);
     if (!escape && !enter) return false;
+    if (enter && event.target.closest?.('#poliklinik-tani-menu button')) return true;
     event.preventDefault();
     event.stopPropagation();
     if (event.repeat) return true;
@@ -2241,6 +2319,11 @@
         ctrlTap.keydown(event);
         shiftTap.keydown(event);
         if (handleDiagnosisMenuKey(event)) return;
+        if (diagnosisMenu?.dataset.editing === 'true' && !isDiagnosisMenuKey(event)) {
+          if (event.altKey || ['F8','F24'].includes(event.key)) event.preventDefault();
+          event.stopPropagation();
+          return;
+        }
         if (isDiagnosisMenuKey(event)) {
           event.preventDefault();
           event.stopPropagation();
