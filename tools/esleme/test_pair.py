@@ -65,3 +65,82 @@ with sync_playwright() as p:
     assert right.evaluate('queries')==2
     assert serial == 2 and pending is None
     print("PASS")
+
+    # Mixed admission states. Do not submit clinical data from a matching event.
+    right.evaluate("""() => {
+      window.reviews=[]; window.errors=[]; window.accepts=0;
+      window.alert=s=>errors.push(s);
+      window.confirm=s=>{reviews.push(s);return false};
+      document.querySelector('.x-grid').innerHTML = `
+        <table><thead><tr><th role=columnheader>SN</th>
+        <th role=columnheader>Kabul</th><th role=columnheader>Sevk Tarihi</th>
+        <th role=columnheader>Adı Soyadı</th></tr></thead><tbody>
+        <tr class=x-grid-row><td><span class=x-grid-cell-inner>1</span></td>
+        <td><span class=bullet-green>●</span></td><td>1</td><td>Demo A</td></tr>
+        <tr class=x-grid-row><td><span class=x-grid-cell-inner>2</span></td>
+        <td><span class=bullet-red>●</span></td><td>1</td><td>Demo B</td></tr>
+        </tbody></table>
+        <label for=unit>Birim</label><input id=unit value=Enjeksiyon readonly>
+        <span role=tab>Muayene Bilgileri</span><span role=tab>Doktor Notları</span>
+        <button onclick="window.accepts++">Kabul</button>`;
+      window.pick = i => {
+        document.querySelectorAll('tbody tr').forEach((row,k)=>row.classList.toggle('x-grid-row-selected',k===i));
+        document.querySelector('.x-form-item input').value = i===0?'100':'200';
+      };
+      document.querySelectorAll('tbody tr').forEach((row,i)=>row.onclick=()=>pick(i));
+      pick(0);
+    }""")
+    pending='200'
+    serial+=1
+    review=right.get_by_role("button",name="Alt+4 işlemini incele")
+    review.wait_for(timeout=8500)
+    assert right.evaluate("accepts")==0
+    review.click()
+    assert right.evaluate("errors")==[],right.evaluate("errors")
+    assert right.evaluate("reviews.length===1 && reviews[0].includes('Z54') && reviews[0].includes('Taburcu')")
+    assert right.evaluate("accepts")==0
+    right.evaluate("pick(0)")
+    pending='100'
+    serial+=1
+    right.evaluate("document.querySelector('.bullet-red').className='bullet-green'")
+    right.get_by_text("Kabul edilmiş, atlandı").wait_for(timeout=7000)
+    assert not review.count()
+    right.evaluate("document.querySelectorAll('.bullet-green').forEach(e=>e.className='bullet-red')")
+    pending='200'
+    serial+=1
+    right.get_by_text("Eşleşmedi").wait_for(timeout=7000)
+    assert right.evaluate("accepts===0 && document.querySelector('.x-form-item input').value==='100'")
+    right.evaluate("pick(1)")
+    review.wait_for(timeout=5000)
+    right.evaluate("pick(0)")
+    review.wait_for(state="detached",timeout=1000)
+    assert right.evaluate("accepts===0 && reviews.length===1")
+    print("Admission selection and review PASS")
+
+    # Exercise the approved flow entirely inside the fake HBYS page.
+    right.evaluate("""() => {
+      pick(1);
+      window.saves=0;
+      window.confirm=s=>{reviews.push(s);return true};
+      document.querySelector('[role=tab]').classList.add('active');
+      document.body.insertAdjacentHTML('beforeend', `
+        <div role=row><span role=gridcell>Z54</span></div>
+        <textarea name=sikayet></textarea>
+        <span role=tab>Çıkış Bilgileri</span>
+        <input name=cikisSekli value="Haliyle Çıkış/Taburcu">
+        <button id=save hidden onclick="window.saves++">Kaydet</button>`);
+      document.querySelector('.x-grid button').onclick = function(){
+        window.accepts++;
+        this.hidden=true;
+        document.querySelector('#save').hidden=false;
+      };
+    }""")
+    pending='200'
+    serial+=1
+    review.wait_for(timeout=7000)
+    review.click(timeout=3000)
+    right.wait_for_function("saves===1 || errors.length",timeout=6000)
+    assert right.evaluate("errors")==[],right.evaluate("errors")
+    assert right.evaluate("accepts===1 && saves===1 && reviews.length===2")
+    assert right.locator("textarea").input_value()=="Enjeksiyon yapıldı"
+    print("Approved flow PASS")
