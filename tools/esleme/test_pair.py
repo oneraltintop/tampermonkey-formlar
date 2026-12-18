@@ -144,3 +144,27 @@ with sync_playwright() as p:
     assert right.evaluate("accepts===1 && saves===1 && reviews.length===2")
     assert right.locator("textarea").input_value()=="Enjeksiyon yapıldı"
     print("Approved flow PASS")
+
+    # Nested wrappers and an offscreen mask must not keep the list busy.
+    right.evaluate("""() => {
+      const grid=document.querySelector('.x-grid');
+      const outer=document.createElement('div');
+      outer.className='x-grid-panel';
+      outer.setAttribute('aria-modal','true');
+      grid.before(outer);
+      outer.append(grid);
+      grid.insertAdjacentHTML('beforeend','<button onclick="window.refreshes++"><span class=x-tbar-refresh>↻</span></button>');
+      window.refreshes=0;
+      document.querySelector('button[onclick="window.queries++"]').remove();
+      document.body.insertAdjacentHTML('beforeend','<div class=x-mask style="position:absolute;left:-3000px">Loading</div><div id=warning role=alertdialog>Warning</div>');
+      document.activeElement.blur();
+    }""")
+    pending='100'
+    serial+=1
+    right.get_by_text("Açık pencere veya uyarı var").wait_for(timeout=5500)
+    assert right.evaluate("refreshes===0")
+    right.evaluate("document.querySelector('#warning').remove()")
+    right.wait_for_function("refreshes===1",timeout=5000)
+    right.wait_for_timeout(2200)
+    assert right.evaluate("refreshes===1 && saves===1 && accepts===1")
+    print("Nested grid, alert guard and refresh fallback PASS")
