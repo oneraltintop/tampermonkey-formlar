@@ -100,11 +100,16 @@ with sync_playwright() as p:
       document.querySelector('.bullet-green').className='bullet-red';
       document.querySelectorAll('.bullet-red')[1].className='bullet-green';
       pick(1);
+      document.body.insertAdjacentHTML('beforeend','<div id=other class=x-mask style="position:fixed;bottom:0;right:0;width:20px;height:20px"></div>');
     }""")
     pending='200'
     serial+=1
     review=right.get_by_role("button",name="Alt+4 işlemini incele")
-    review.wait_for(timeout=8500)
+    waiting=right.get_by_role("button",name="Alt+4 bekliyor · Panel yükleniyor")
+    waiting.wait_for(timeout=8500)
+    assert waiting.is_disabled() and right.evaluate("accepts===0 && document.querySelector('.x-form-item input').value==='200'")
+    right.evaluate("document.querySelector('#other').remove()")
+    review.wait_for(timeout=3000)
     assert right.evaluate("accepts")==0
     review.click()
     assert right.evaluate("errors")==[],right.evaluate("errors")
