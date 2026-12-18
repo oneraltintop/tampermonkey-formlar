@@ -35,6 +35,9 @@ with sync_playwright() as p:
         t.expose_function("send",send)
         display="none" if i==0 else "block"
         t.route("**/*",lambda r:r.fulfill(content_type="text/html",body=f'<meta charset="utf-8"><input name="{name}"><input name="kodu" readonly style="display:{display}" value="999"><div class="x-form-item"><label>İşlem No:</label><input readonly name="kodu" value="{n}"></div><button onclick="window.queries++">Sorgula</button>'));t.goto("https://hbys.aydinism.gov.tr/hbys-web/desktop/desktop.html")
+        install(t)
+        return t
+    def install(t):
         t.evaluate('window.GM_getValue=(k,d)=>k.endsWith("test-key")?window.localTestKey:d;window.queries=0;window.menu=[];window.confirm=()=>true;window.GM_registerMenuCommand=(s,f)=>{menu.push(f);menu[s]=f};window.GM_xmlhttpRequest=x=>x.method==="GET"?x.onload({status:200,responseText:window.src}):send(JSON.parse(JSON.stringify(x))).then(x.onload);true;')
         t.evaluate("s=>{window.src=s}",open("form-doldur.app.js").read()+"\nwindow.api=formDoldurSettings")
         t.evaluate('k=>{window.localTestKey=k}',key)
@@ -47,37 +50,36 @@ with sync_playwright() as p:
     assert right.evaluate("diag.includes('EXE bağlı') && diag.includes('Hasta listesi tanınmadı') && queries===0")
     assert pending is None
     print("Idle status and diagnostic PASS")
+    def resumed(token):
+        right.evaluate("n=>sessionStorage.setItem('form-doldur:pol-reload',n)",token)
     left=tab("acilGelisSekli","",1)
     right.evaluate("""document.body.insertAdjacentHTML('beforeend','<div class=x-grid><span class=x-column-header-text>Kabul</span><span class=x-column-header-text>Sevk Tarihi</span><span class=x-column-header-text>Adı Soyadı</span><div class="x-grid-row x-grid-row-selected"><span role=gridcell>Demo</span></div></div>')""")
-    right.evaluate("""() => {
-      window.refreshEnabled=true;
-      document.querySelector('button').addEventListener('click',()=>{
-        if (!refreshEnabled) return;
-        const grid=document.querySelector('.x-grid');
-        grid.setAttribute('aria-busy','true');
-        setTimeout(()=>grid.removeAttribute('aria-busy'),180);
-      });
-    }""")
     left.evaluate("""document.body.insertAdjacentHTML('beforeend','<input name=tcKimlikNo value=11111111111><div class=x-grid><span class=x-column-header-text>Sıra</span><span class=x-column-header-text>Sevk Tarihi</span><span class=x-column-header-text>Birim</span></div>')""")
     left.evaluate("""()=>{window.after=api.beforeRegistrationSave(document,"Enjeksiyon");window.after();document.querySelector(".x-form-item input").value="200"}""")
     left.wait_for_timeout(1500)
     assert right.evaluate("queries")==0
     left.evaluate("""document.querySelector('.x-grid').insertAdjacentHTML('beforeend','<div class=x-grid-row><span class=x-grid-cell-inner>Enjeksiyon</span><span class=x-grid-cell-inner>12</span></div>')""")
     left.get_by_text("İşlem No gönderildi").wait_for(timeout=4500)
+    right.wait_for_function("performance.getEntriesByType('navigation')[0].type==='reload'",timeout=6500)
+    install(right)
+    right.evaluate("""document.body.insertAdjacentHTML('beforeend','<div class=x-grid><span class=x-column-header-text>Kabul</span><span class=x-column-header-text>Sevk Tarihi</span><span class=x-column-header-text>Adı Soyadı</span><div class="x-grid-row x-grid-row-selected"><span role=gridcell>Demo</span></div></div>')""")
     right.get_by_text("Eşleşmedi").wait_for(timeout=7000)
     left.evaluate("""()=>{document.querySelector(".x-grid-row").remove();const f=document.querySelector(".x-form-item input");f.value="";api.beforeRegistrationSave(document,"Enjeksiyon")();f.value="300";document.querySelector(".x-grid").insertAdjacentHTML("beforeend",'<div class=x-grid-row><span class=x-grid-cell-inner>Enjeksiyon</span><span class=x-grid-cell-inner>13</span></div>')}""")
     left.get_by_text("Gönderim sırasında").wait_for(timeout=3000)
     right.locator('.x-form-item [readonly]').evaluate("e=>e.value='200'")
     right.get_by_text("Başvuru eşleşti").wait_for(timeout=5000)
-    assert right.evaluate("queries")==1
+    assert right.evaluate("queries")==0
+    right.evaluate("window.previousPage=true")
     left.evaluate("""()=>{api.beforeRegistrationSave(document,"Enjeksiyon")()}""")
     left.get_by_text("Gönderilmedi").wait_for(timeout=2000)
-    right.wait_for_function("window.queries===2", timeout=6500)
+    right.wait_for_function("!window.previousPage",timeout=6500)
+    install(right)
+    right.evaluate("""document.body.insertAdjacentHTML('beforeend','<div class=x-grid><span class=x-column-header-text>Kabul</span><span class=x-column-header-text>Sevk Tarihi</span><span class=x-column-header-text>Adı Soyadı</span><div class="x-grid-row x-grid-row-selected"><span role=gridcell>Demo</span></div></div>')""")
     right.locator('.x-form-item [readonly]').evaluate("e=>e.value='300'")
     right.get_by_text("Başvuru eşleşti").wait_for(timeout=6000)
     right.locator('.x-form-item [readonly]').evaluate("e=>e.value='301'")
     right.get_by_text("Başvuru eşleşti").wait_for(state="hidden",timeout=1000)
-    assert right.evaluate('queries')==2
+    assert right.evaluate('queries')==0
     assert serial == 2 and pending is None
     print("PASS")
 
@@ -109,6 +111,7 @@ with sync_playwright() as p:
       document.body.insertAdjacentHTML('beforeend','<div id=other class=x-mask style="position:fixed;bottom:0;right:0;width:20px;height:20px"></div>');
     }""")
     pending='200'
+    resumed(serial+1)
     serial+=1
     review=right.get_by_role("button",name="Alt+4 işlemini incele")
     waiting=right.get_by_role("button",name="Alt+4 bekliyor · Panel yükleniyor")
@@ -123,12 +126,14 @@ with sync_playwright() as p:
     assert right.evaluate("accepts")==0
     right.evaluate("pick(0)")
     pending='200'
+    resumed(serial+1)
     serial+=1
     right.evaluate("document.querySelector('.bullet-red').className='bullet-green'")
     right.get_by_text("Kabul edilmiş, atlandı").wait_for(timeout=7000)
     assert not review.count()
     right.evaluate("document.querySelectorAll('.bullet-green').forEach(e=>e.className='bullet-red')")
     pending='100'
+    resumed(serial+1)
     serial+=1
     right.get_by_text("Eşleşmedi").wait_for(timeout=7000)
     assert right.evaluate("accepts===0 && document.querySelector('.x-form-item input').value==='200'")
@@ -158,6 +163,7 @@ with sync_playwright() as p:
       };
     }""")
     pending='200'
+    resumed(serial+1)
     serial+=1
     review.wait_for(timeout=7000)
     review.click(timeout=3000)
@@ -182,6 +188,7 @@ with sync_playwright() as p:
       document.activeElement.blur();
     }""")
     pending='100'
+    resumed(serial+1)
     serial+=1
     right.get_by_text("Açık pencere veya uyarı var").wait_for(timeout=5500)
     assert right.evaluate("refreshes===0")
@@ -192,7 +199,13 @@ with sync_playwright() as p:
     right.get_by_text("Hasta listesi örtülü").wait_for(timeout=4000)
     assert right.evaluate("refreshes===0")
     right.evaluate("document.querySelector('#cover').style.cssText='position:fixed;bottom:0;right:0;width:20px;height:20px'")
-    right.wait_for_function("refreshes===1",timeout=5000)
-    right.get_by_text("Liste yenilenmesi doğrulanamadı").wait_for(timeout=8000)
-    assert right.evaluate("refreshes===1 && saves===1 && accepts===1")
-    print("Nested grid, alert guard and refresh fallback PASS")
+    right.get_by_text("Eşleşmedi").wait_for(timeout=7000)
+    assert right.evaluate("refreshes===0 && saves===1 && accepts===1")
+    print("Nested grid, alert guard and F5 resume PASS")
+
+    right.locator("textarea").fill("demo")
+    right.locator("textarea").blur()
+    serial+=1
+    right.get_by_text("Düzenleme var").wait_for(timeout=6000)
+    assert right.locator("textarea").input_value()=="demo"
+    print("Edit guard PASS")

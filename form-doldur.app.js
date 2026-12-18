@@ -1,4 +1,4 @@
-// Form Doldur uygulaması — sürüm 3.6.60
+// Form Doldur uygulaması — sürüm 3.6.61
 (() => {
   'use strict';
   if (!['http:', 'https:'].includes(location.protocol)) return;
@@ -286,13 +286,29 @@
     let running = false;
     let offline = false;
     let lastInteraction = 0;
+    const reloadKey = 'form-doldur:pol-reload';
+    const edited = new Set();
+    const trackEdit = event => {
+      if (event.isTrusted && event.target.matches?.('input,textarea,select,[contenteditable=true]'))
+        edited.add(event.target);
+    };
+    function hasEdits(doc) {
+      for (const e of edited) {
+        if (!e.isConnected) edited.delete(e);
+        else if (e.ownerDocument === doc) return true;
+      }
+      return !!doc.querySelector('.x-form-dirty,.x-grid-dirty-cell');
+    }
     const observed = new WeakSet();
     function observe(doc) {
       if (observed.has(doc)) return;
       observed.add(doc);
+      doc.addEventListener('input', trackEdit, true);
+      doc.addEventListener('change', trackEdit, true);
       const mark = event => { if (event.isTrusted) lastInteraction = Date.now(); };
       for (const type of ['keydown','pointerdown','input']) doc.addEventListener(type, mark, true);
     }
+    observe(document);
     function idle(doc) {
       return !doctorSettings.matchWaitReason(doc, true) &&
         Date.now() - lastInteraction > 1400;
@@ -337,19 +353,17 @@
         !row.matches('.x-grid-group-hd,.x-grid-row-summary,.x-grid-rowbody-tr') &&
         row.querySelector('.x-grid-cell-inner,.x-grid3-cell-inner,[role=gridcell],td')) || null;
     }
-    async function selectFirst(doc, grid, item, current, before) {
+    async function selectFirst(doc, grid, item, current) {
       const until = Date.now() + 6500;
-      let loading = false;
       let stable = null;
       while (Date.now() < until) {
         if (!current() || item.interaction !== lastInteraction || !grid.isConnected) return;
         if (grid.getAttribute('aria-busy') === 'true' ||
             all(grid, '.x-mask,.x-mask-msg').some(shown)) {
-          loading = true;
           stable = null;
         } else {
           const row = firstVisit(grid);
-          if (row && (loading || row !== before[0] || row.textContent !== before[1])) {
+          if (row) {
             if (!stable || stable.row !== row || stable.text !== row.textContent) {
               stable = {row, text:row.textContent, since:Date.now()};
             } else if (Date.now() - stable.since >= 350 && idle(doc)) {
@@ -371,7 +385,7 @@
         await delay(100);
       }
       item.prompted = true;
-      notice('Liste yenilenmesi doğrulanamadı · Başvuruyu elle seç');
+      notice('F5 sonrası ilk satır bulunamadı · Başvuruyu elle seç');
     }
 
     let review = null;
@@ -426,7 +440,7 @@
       if (event.isTrusted) review.launch();
       return true;
     };
-    const versionLabel = '3.6.60 · ';
+    const versionLabel = '3.6.61 · ';
     let readyShown = false;
     let fieldWarning = '';
     const startup = Date.now();
@@ -469,6 +483,7 @@
         offline = false;
         if (!current()) return;
         if (!state.live) {
+          sessionStorage.removeItem(reloadKey);
           if (incoming && !incoming.done) notice('Süre doldu · Eşleşme doğrulanamadı');
           else if (!incoming && !readyShown) notice(versionLabel + 'Poliklinik · EXE bağlı · Bildirim bekleniyor');
           readyShown = true;
@@ -487,41 +502,32 @@
         }
         item.busy = '';
         if (!item.queried) {
-          const disabled = '[disabled],.x-item-disabled,.x-btn-disabled,[aria-disabled=true]';
-          const actionable = e => shown(e) && !e.closest(disabled);
-          const buttons = [...d.querySelectorAll('.x-btn,button,[role=button],input[type=button]')]
-            .filter(e => actionable(e) && [e.textContent,e.getAttribute('aria-label'),e.title,
-              e.getAttribute('data-qtip'),e.matches('input') ? e.value : ''].some(label =>
-              /^sorgula(\s*[[(]f\d+[)\]])?$/.test(cleanLabel(label || ''))))
-            .map(e => e.closest('.x-btn') || e);
-          const unique = [...new Set(buttons)];
+          // Only the bridge serial survives navigation. Never store encounter data.
+          const token = String(item.id);
+          if (!Number.isSafeInteger(item.id) || item.id < 1) return;
+          if (sessionStorage.getItem(reloadKey) !== token) {
+            if (hasEdits(d) || hasEdits(document)) {
+              if (!item.warned) notice('Düzenleme var · İşini bitirince F5 yap');
+              item.warned = true;
+              sessionStorage.setItem(reloadKey, token);
+              item.awaitReload = true;
+              return;
+            }
+            sessionStorage.setItem(reloadKey, token);
+            item.awaitReload = true;
+            window.location.reload();
+            return;
+          }
+          if (item.awaitReload) return;
           const grid = pairingGrids(d)[0];
-          const refresh = [...new Set([...grid.querySelectorAll('.x-tbar-loading,.x-tbar-refresh')]
-            .map(icon => icon.closest('.x-btn,button,[role=button]'))
-            .filter(e => e && actionable(e) && e.closest('.x-grid,.x-grid-panel') === grid))];
-          const button = unique.length === 1 ? unique[0] : refresh.length === 1 ? refresh[0] : null;
-          if (!button) {
-            if (!item.prompted) notice('Tek sorgu düğmesi bulunamadı · Sorgula’ya bas');
-            item.prompted = true;
-            item.queried = true;
-            item.before = selectionStamp(selected(d));
-            item.previous = f.value.trim();
-            return;
-          }
-          if (maskOver(button)) {
-            notice('Sorgula düğmesi örtülü');
-            return;
-          }
           item.interaction = lastInteraction;
           item.queried = true;
           item.before = selectionStamp(selected(d));
           item.previous = f.value.trim();
-          const before = selectionStamp(firstVisit(grid));
-          button.click();
           item.clicked = true;
-          item.queryLabel = unique.length === 1 ? 'Sorgula tıklandı' : 'Liste yenile tıklandı';
-          notice(item.queryLabel);
-          await selectFirst(d, grid, item, current, before);
+          item.queryLabel = 'F5';
+          notice('F5 · İlk satır bekleniyor');
+          await selectFirst(d, grid, item, current);
           return;
         }
         // Yenileme veya seçim başarısızsa yalnızca bilinçli elle seçimden sonra karşılaştır.
@@ -814,7 +820,7 @@
   };
   const inspectFields = (linkOnly = false) => {
     document.getElementById('form-teknik-panel')?.remove();
-    const report = { version: '3.6.60', fields: [], saveButtons: [], choices: [], actions: [], tabs: [], editors: [], diagnosisStructure: [], dischargeStructure: [], supplyStructure: [], supplyChoices: [], headerBindings: [], diagnosisEditorStructure: [], linkProbe: linkOnly };
+    const report = { version: '3.6.61', fields: [], saveButtons: [], choices: [], actions: [], tabs: [], editors: [], diagnosisStructure: [], dischargeStructure: [], supplyStructure: [], supplyChoices: [], headerBindings: [], diagnosisEditorStructure: [], linkProbe: linkOnly };
     for (const { doc, path } of frameDocuments()) {
       report.headerBindings.push(...collectLinkBindings(doc, path));
       report.diagnosisEditorStructure.push(...collectDiagnosisEditorStructure(doc, path));
@@ -919,7 +925,7 @@
     panel.id = 'form-teknik-panel';
     panel.style.cssText = 'position:fixed;inset:10% 10%;z-index:2147483647;background:white;color:black;padding:20px;border:2px solid #333;box-shadow:0 4px 20px #0008;font:14px Arial;display:flex;flex-direction:column;gap:12px';
     const heading = document.createElement('strong');
-    heading.textContent = linkOnly ? 'Başvuru eşleştirme raporu — 3.6.60' : 'Alan tanıma raporu — 3.6.60';
+    heading.textContent = linkOnly ? 'Başvuru eşleştirme raporu — 3.6.61' : 'Alan tanıma raporu — 3.6.61';
     const note = document.createElement('div');
     note.textContent = linkOnly ? 'Bağlantı hazırlığı: yalnızca alan yapısı çıkarıldı. TC/başvuru değerleri rapora eklenmez. İki profil henüz bağlı değil; işlem veya kayıt yapılmadı.' : 'Yalnızca hedef alanların teknik bilgileri. Alan değerleri ve hasta bilgileri rapora eklenmez. Rapor otomatik gönderilmez.';
     const output = document.createElement('textarea');
@@ -1226,7 +1232,7 @@
       if (afterSave) void afterSave();
       // Kaydet sonucunu HBYS gösterir; ek bilgi penceresi açma.
     } catch (error) {
-      alert('[3.6.60] ' + (saveClicked ? 'Kaydet işleminin sonucunu ekrandan kontrol et. ' : shortcutName + ' durdu: ') +
+      alert('[3.6.61] ' + (saveClicked ? 'Kaydet işleminin sonucunu ekrandan kontrol et. ' : shortcutName + ' durdu: ') +
         error.message);
     } finally {
       activeFields = null;
@@ -1651,7 +1657,7 @@
       uniqueAction(root, 'kaydet').click();
       if (selection?.paired) selection.sent();
     } catch (error) {
-      if (!selection || selection.paired) alert('[3.6.60] Poliklinik: ' + error.message +
+      if (!selection || selection.paired) alert('[3.6.61] Poliklinik: ' + error.message +
         (selection?.paired ? ' Kısmi işlem olabilir. Tekrar denemeden önce HBYS kaydını kontrol et.' : ''));
       else console.warn('[Form Doldur] Çift Shift: Poliklinik işlemi durdu.');
     } finally {
@@ -1905,7 +1911,7 @@
       }, 'Kod bir kez gönderildi; listede eklenmesi doğrulanamadı. Tekrar seçmeden önce Hizmet Listesi’ni kontrol et.');
       return true;
     } catch (error) {
-      alert('[3.6.60] Makro: ' + error.message +
+      alert('[3.6.61] Makro: ' + error.message +
         (sent ? ' Kod otomatik yeniden gönderilmedi.' : ' Kod gönderilmedi.'));
       return false;
     } finally {
@@ -2002,7 +2008,7 @@
         completed++;
       }
     } catch (error) {
-      alert('[3.6.60] Makro: ' + error.message);
+      alert('[3.6.61] Makro: ' + error.message);
     } finally {
       shortcutBusy = false;
       macroBatchActive = false;
@@ -2105,7 +2111,7 @@
       macroMenu = panel;
       document.body.appendChild(panel);
     } catch (error) {
-      alert('[3.6.60] Makro: ' + error.message);
+      alert('[3.6.61] Makro: ' + error.message);
     } finally {
       macroMenuOpening = false;
     }
@@ -2181,7 +2187,7 @@
       if (!message) throw new Error('Bilinmeyen yerel test yanıtı.');
       alert(message + '\nBu yalnızca gönderilen örneklerin karşılaştırmasıdır; canlı hasta takibi veya kayıt yapılmaz.');
     } catch (error) {
-      alert('[3.6.60] Profil testi: ' + error.message);
+      alert('[3.6.61] Profil testi: ' + error.message);
     } finally {
       linkComparisonBusy = false;
     }
@@ -2544,7 +2550,7 @@
       verify();
       save.click();
     } catch (error) {
-      alert('[3.6.60] Tanı: ' + error.message + (mutationStarted ?
+      alert('[3.6.61] Tanı: ' + error.message + (mutationStarted ?
         ' Tanı listesinde kısmi değişiklik olabilir; yeniden denemeden önce kontrol et.' : ''));
     } finally {
       shortcutBusy = false;
@@ -2688,7 +2694,7 @@
       document.body.appendChild(panel);
       numberInput.focus();
     } catch (error) {
-      alert('[3.6.60] Tanı: ' + error.message);
+      alert('[3.6.61] Tanı: ' + error.message);
     } finally {
       diagnosisMenuOpening = false;
     }
