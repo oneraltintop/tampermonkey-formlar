@@ -1,4 +1,4 @@
-// Form Doldur uygulaması — sürüm 3.6.52
+// Form Doldur uygulaması — sürüm 3.6.53
 (() => {
   'use strict';
   if (!['http:', 'https:'].includes(location.protocol)) return;
@@ -221,7 +221,7 @@
   };
   const inspectFields = (linkOnly = false) => {
     document.getElementById('form-teknik-panel')?.remove();
-    const report = { version: '3.6.52', fields: [], saveButtons: [], choices: [], actions: [], tabs: [], editors: [], diagnosisStructure: [], dischargeStructure: [], supplyStructure: [], supplyChoices: [], headerBindings: [], diagnosisEditorStructure: [], linkProbe: linkOnly };
+    const report = { version: '3.6.53', fields: [], saveButtons: [], choices: [], actions: [], tabs: [], editors: [], diagnosisStructure: [], dischargeStructure: [], supplyStructure: [], supplyChoices: [], headerBindings: [], diagnosisEditorStructure: [], linkProbe: linkOnly };
     for (const { doc, path } of frameDocuments()) {
       report.headerBindings.push(...collectLinkBindings(doc, path));
       report.diagnosisEditorStructure.push(...collectDiagnosisEditorStructure(doc, path));
@@ -326,7 +326,7 @@
     panel.id = 'form-teknik-panel';
     panel.style.cssText = 'position:fixed;inset:10% 10%;z-index:2147483647;background:white;color:black;padding:20px;border:2px solid #333;box-shadow:0 4px 20px #0008;font:14px Arial;display:flex;flex-direction:column;gap:12px';
     const heading = document.createElement('strong');
-    heading.textContent = linkOnly ? 'Başvuru eşleştirme raporu — 3.6.52' : 'Alan tanıma raporu — 3.6.52';
+    heading.textContent = linkOnly ? 'Başvuru eşleştirme raporu — 3.6.53' : 'Alan tanıma raporu — 3.6.53';
     const note = document.createElement('div');
     note.textContent = linkOnly ? 'Bağlantı hazırlığı: yalnızca alan yapısı çıkarıldı. TC/başvuru değerleri rapora eklenmez. İki profil henüz bağlı değil; işlem veya kayıt yapılmadı.' : 'Yalnızca hedef alanların teknik bilgileri. Alan değerleri ve hasta bilgileri rapora eklenmez. Rapor otomatik gönderilmez.';
     const output = document.createElement('textarea');
@@ -622,11 +622,18 @@
       if (!shortcutSteps.every(step => expectedValue(doc, step))) {
         throw new Error('Seçimler değişti. Kayıt yapılmadı.');
       }
+      let afterSave;
+      try {
+        if (typeof formDoldurSettings === 'object') {
+          afterSave = formDoldurSettings?.beforeRegistrationSave?.(doc, unit);
+        }
+      } catch { /* Eşleme hatası mevcut kaydı engellemesin. */ }
       saveClicked = true;
       saves[0].click();
+      if (afterSave) void afterSave();
       // Kaydet sonucunu HBYS gösterir; ek bilgi penceresi açma.
     } catch (error) {
-      alert('[3.6.52] ' + (saveClicked ? 'Kaydet işleminin sonucunu ekrandan kontrol et. ' : shortcutName + ' durdu: ') +
+      alert('[3.6.53] ' + (saveClicked ? 'Kaydet işleminin sonucunu ekrandan kontrol et. ' : shortcutName + ' durdu: ') +
         error.message);
     } finally {
       activeFields = null;
@@ -1033,7 +1040,7 @@
       }
       uniqueAction(root, 'kaydet').click();
     } catch (error) {
-      if (!selection) alert('[3.6.52] Poliklinik: ' + error.message);
+      if (!selection) alert('[3.6.53] Poliklinik: ' + error.message);
       else console.warn('[Form Doldur] Çift Shift: Poliklinik işlemi durdu.');
     } finally {
       release();
@@ -1286,7 +1293,7 @@
       }, 'Kod bir kez gönderildi; listede eklenmesi doğrulanamadı. Tekrar seçmeden önce Hizmet Listesi’ni kontrol et.');
       return true;
     } catch (error) {
-      alert('[3.6.52] Makro: ' + error.message +
+      alert('[3.6.53] Makro: ' + error.message +
         (sent ? ' Kod otomatik yeniden gönderilmedi.' : ' Kod gönderilmedi.'));
       return false;
     } finally {
@@ -1383,7 +1390,7 @@
         completed++;
       }
     } catch (error) {
-      alert('[3.6.52] Makro: ' + error.message);
+      alert('[3.6.53] Makro: ' + error.message);
     } finally {
       shortcutBusy = false;
       macroBatchActive = false;
@@ -1486,7 +1493,7 @@
       macroMenu = panel;
       document.body.appendChild(panel);
     } catch (error) {
-      alert('[3.6.52] Makro: ' + error.message);
+      alert('[3.6.53] Makro: ' + error.message);
     } finally {
       macroMenuOpening = false;
     }
@@ -1562,7 +1569,7 @@
       if (!message) throw new Error('Bilinmeyen yerel test yanıtı.');
       alert(message + '\nBu yalnızca gönderilen örneklerin karşılaştırmasıdır; canlı hasta takibi veya kayıt yapılmaz.');
     } catch (error) {
-      alert('[3.6.52] Profil testi: ' + error.message);
+      alert('[3.6.53] Profil testi: ' + error.message);
     } finally {
       linkComparisonBusy = false;
     }
@@ -1925,7 +1932,7 @@
       verify();
       save.click();
     } catch (error) {
-      alert('[3.6.52] Tanı: ' + error.message + (mutationStarted ?
+      alert('[3.6.53] Tanı: ' + error.message + (mutationStarted ?
         ' Tanı listesinde kısmi değişiklik olabilir; yeniden denemeden önce kontrol et.' : ''));
     } finally {
       shortcutBusy = false;
@@ -2069,7 +2076,7 @@
       document.body.appendChild(panel);
       numberInput.focus();
     } catch (error) {
-      alert('[3.6.52] Tanı: ' + error.message);
+      alert('[3.6.53] Tanı: ' + error.message);
     } finally {
       diagnosisMenuOpening = false;
     }
@@ -2113,6 +2120,18 @@
     return /^[0-9]{1,20}$/u.test(value) ? { field: fields[0], value } : null;
   };
   let outpatientListRefreshing = false;
+  if (typeof formDoldurSettings === 'object' && formDoldurSettings?.beforeRegistrationSave) {
+    formDoldurSettings.matchScreenIdle = doc => {
+      if (shortcutBusy || outpatientRunning || outpatientListRefreshing || macroBatchActive ||
+          macroMenuOpening || diagnosisMenuOpening ||
+          document.querySelector('#form-teknik-panel,#poliklinik-makro-menu,#poliklinik-tani-menu') ||
+          doc.activeElement?.matches('input:not([readonly]),textarea,[contenteditable=true]')) return false;
+      const grids = [...doc.querySelectorAll('.x-grid,.x-grid-panel')].filter(grid =>
+        shown(grid) && isOutpatientPatientGrid(grid));
+      return grids.length === 1 && ![...doc.querySelectorAll('.x-window,[role=dialog]')]
+        .some(dialog => shown(dialog) && !dialog.contains(grids[0]));
+    };
+  }
   const refreshOutpatientPatients = async () => {
     if (outpatientListRefreshing || shortcutBusy || outpatientRunning || macroBatchActive ||
         macroMenu || diagnosisMenu || macroMenuOpening || diagnosisMenuOpening ||

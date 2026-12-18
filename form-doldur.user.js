@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Form Doldur
 // @namespace    local.atv.form
-// @version      3.4.5
+// @version      3.4.6
 // @description  Hasta kayıt ekranında pencere kapatma kodunu GitHub'dan yükler.
 // @match        *://hbys.aydinism.gov.tr/hbys-web/desktop/desktop.html*
 // @updateURL    none
@@ -224,8 +224,161 @@
    }
    }catch(e){show(typeof e==='string'?e:'Test durdu')}
   }
-  GM_registerMenuCommand('Sağ ekran · Bir bildirim bekle ve Sorgula',()=>start(true));
-  GM_registerMenuCommand('Sol ekran · Kayıtlı başvuruyu karşılaştır',()=>start(false));
+  // Otomatik karşılaştırma yalnızca bu profilde yerel anahtar varsa çalışır.
+  const enabledHere = () => GM_getValue('form-doldur:auto-match', true) &&
+    /^[a-f0-9]{64}$/.test(GM_getValue('form-doldur:link-test-key', ''));
+  let manual = false;
+  let generation = 0;
+  let hide;
+  function notice(text) {
+    if (manual) return;
+    clearTimeout(hide);
+    document.body.append(panel);
+    msg.textContent = 'Eşleme · ' + text;
+    hide = setTimeout(() => panel.remove(), 12000);
+  }
+  GM_registerMenuCommand('Otomatik eşlemeyi aç / kapat', () => {
+    const on = !GM_getValue('form-doldur:auto-match', true);
+    GM_setValue('form-doldur:auto-match', on);
+    generation++;
+    notice(on ? 'Açık' : 'Kapalı');
+  });
+
+  const normalize = text => text.toLocaleLowerCase('tr-TR').replace(/[\s.:*]/gu, '');
+  function referral(doc, unit) {
+    const grids = all(doc, '.x-grid,.x-grid-panel').filter(grid => {
+      const headers = all(grid, '.x-column-header-text,[role=columnheader]').map(h => normalize(h.textContent));
+      return ['sevk tarihi','birim','sıra'].every(k => headers.includes(normalize(k)));
+    });
+    if (grids.length !== 1) return false;
+    return all(grids[0], '.x-grid-row,.x-grid-item,.x-grid3-row,[role=row]').some(row => {
+      const cells = all(row, '.x-grid-cell-inner,.x-grid3-cell-inner,[role=gridcell]').map(c =>
+        c.textContent.trim().toLocaleLowerCase('tr-TR').replace(/\s+/gu, ''));
+      return cells.some(c => c.startsWith(normalize(unit))) && cells.some(c => /^[1-9]\d*$/.test(c));
+    });
+  }
+  const blocked = doc => all(doc, '.x-message-box,[role=alertdialog],[aria-modal=true],.x-mask,.x-mask-msg').length > 0;
+  doctorSettings.beforeRegistrationSave = (doc, unit) => {
+    const session = ++generation;
+    if (!enabledHere() || manual) return;
+    try {
+      const encounter = field(false);
+      const patients = all(doc, 'input[name="tcKimlikNo"]');
+      if (!patients.length) {
+        for (const label of all(doc, 'label,.x-form-item-label')) {
+          if (!['kimlikno','tckimlikno','kimliknumarası'].includes(normalize(label.textContent))) continue;
+          const id = label.getAttribute('for');
+          const input = id ? doc.getElementById(id) :
+            label.closest('.x-form-item,.x-field')?.querySelector('input:not([type=hidden])');
+          if (input?.matches('input') && visible(input) && !patients.includes(input)) patients.push(input);
+        }
+      }
+      const patient = patients[0];
+      // Kimlik değeri sadece aynı formu doğrulamak için bellekte kalır.
+      const initial = patient?.value.trim();
+      if (encounter.ownerDocument !== doc || encounter.value.trim() || patients.length !== 1 ||
+          !initial || referral(doc, unit)) return () => notice('Yeni başvuru doğrulanamadı · Gönderilmedi');
+      return async () => {
+        const until = Date.now() + 15000;
+        let candidate = '';
+        let stable = 0;
+        try {
+          while (Date.now() < until) {
+            await delay(250);
+            if (session !== generation || manual || !enabledHere()) return;
+            if (!patient.isConnected || !visible(patient) || patient.value.trim() !== initial ||
+                !encounter.isConnected || !visible(encounter)) throw 'Form değişti · Gönderilmedi';
+            const n = encounter.value.trim();
+            if (!/^[1-9]\d{0,19}$/.test(n) || blocked(doc) || !referral(doc, unit)) {
+              stable = 0;
+              continue;
+            }
+            stable = n === candidate ? stable + 1 : 1;
+            candidate = n;
+            if (stable < 3) continue;
+            if (field(false) !== encounter) throw 'Alan değişti · Gönderilmedi';
+            await call('send', n);
+            notice('İşlem No gönderildi');
+            return;
+          }
+          notice('Kayıt doğrulanamadı · Gönderilmedi');
+        } catch (error) {
+          notice(typeof error === 'string' ? error : 'Gönderim durdu');
+        }
+      };
+    } catch {
+      return () => notice('İşlem No alanı doğrulanamadı');
+    }
+  };
+
+  // Yalnızca yerel EXE dinlenir. Her bildirim için en fazla bir HBYS sorgusu.
+  let incoming;
+  let running = false;
+  let offline = false;
+  async function listen() {
+    if (running || manual || !enabledHere() || !doctorSettings.matchScreenIdle) return;
+    let f;
+    try { f = field(true); } catch { return; }
+    const d = f.ownerDocument;
+    const session = generation;
+    const current = () => session === generation && !manual && enabledHere() && field(true) === f;
+    running = true;
+    try {
+      const state = await call('status');
+      offline = false;
+      if (!current()) return;
+      if (!state.live) {
+        if (incoming && !incoming.done) notice('Süre doldu · Eşleşme doğrulanamadı');
+        incoming = null;
+        return;
+      }
+      if (incoming?.id !== state.serial) incoming = {id: state.serial};
+      const item = incoming;
+      if (item.done || blocked(d) || !doctorSettings.matchScreenIdle(d)) return;
+      if (!item.queried) {
+        const buttons = all(d, '.x-btn,button,[role=button]').filter(e =>
+          /^sorgula(\s*[[(]f\d+[)\]])?$/i.test(e.textContent.trim())).map(e => e.closest('.x-btn') || e);
+        const unique = [...new Set(buttons)];
+        item.queried = true;
+        if (unique.length === 1 && !unique[0].closest('[disabled],.x-item-disabled,[aria-disabled=true]')) {
+          unique[0].click();
+          notice('Sorgula tıklandı');
+        } else notice('Sorgula’ya bas ve başvuruyu seç');
+        return;
+      }
+      const n = f.value.trim();
+      if (!/^[1-9]\d{0,19}$/.test(n)) {
+        item.last = '';
+        if (!item.prompted) notice('Başvuruyu seç');
+        item.prompted = true;
+        return;
+      }
+      if (n === item.last) return;
+      await delay(450);
+      const ready = () => current() && f.value.trim() === n && !blocked(d) && doctorSettings.matchScreenIdle(d);
+      if (!ready()) return;
+      const result = await call('check', n, item.id);
+      if (!ready() || result.serial !== item.id || !result.live) return;
+      item.last = n;
+      item.done = result.match === true;
+      notice(item.done ? '🟢 Başvuru eşleşti' : 'Eşleşmedi · Başvuruyu kontrol et');
+    } catch (error) {
+      if (!offline) notice(typeof error === 'string' ? error : 'Bağlantıyı kontrol et');
+      offline = true;
+    } finally {
+      running = false;
+    }
+  }
+  setInterval(listen, 1200);
+  async function manualTest(right) {
+    if (manual) return;
+    clearTimeout(hide);
+    generation++;
+    manual = true;
+    try { await start(right); } finally { manual = false; }
+  }
+  GM_registerMenuCommand('Sağ ekran · Bir bildirim bekle ve Sorgula',()=>manualTest(true));
+  GM_registerMenuCommand('Sol ekran · Kayıtlı başvuruyu karşılaştır',()=>manualTest(false));
   })();
 
   const status = document.createElement('button');
@@ -295,7 +448,7 @@
               'Bu sayfa için form henüz hazırlanmadı');
             return;
           }
-          button.title = 'Yükleyici 3.4.5 · Uygulama ' + version[1] +
+          button.title = 'Yükleyici 3.4.6 · Uygulama ' + version[1] +
             ' · ' + ((Date.now() - start) / 1000).toFixed(1) + ' sn';
           status.remove();
         } catch (error) {
