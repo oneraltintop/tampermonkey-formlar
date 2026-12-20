@@ -1,4 +1,4 @@
-// Form Doldur uygulaması — sürüm 3.6.71
+// Form Doldur uygulaması — sürüm 3.6.72
 (() => {
   'use strict';
   if (!['http:', 'https:'].includes(location.protocol)) return;
@@ -931,6 +931,7 @@
     const release = () => {
       outpatientRunning = false;
       shortcutBusy = false;
+      lastRightArrowTapAt = 0;
     };
     try {
       if (document.getElementById('form-teknik-panel')) throw new Error('Önce teknik raporu kapat.');
@@ -1084,14 +1085,470 @@
 
   const macroItems = [
     { code: '530140', label: 'Enjeksiyon' },
-    { code: '530580', label: 'Pansuman' },
     { code: '530100', label: 'EKG' },
     { code: '530080', label: 'Damar yolu' },
     { code: '530160', label: 'IV' },
     { code: '530350', label: 'Nebül' },
     { code: '530360', label: 'Oksijen' },
-    { code: '510120', label: 'Yatış' }
+    { code: '510120', label: 'Yatış' },
+    { code: '530580', label: 'Pansuman' }
   ];
+  const macroByCode = new Map(macroItems.map(item => [item.code, item]));
+  const macroMenuEntries = [
+    { id: '530140', label: 'Enjeksiyon', badge: '530140', codes: ['530140'] },
+    { id: 'damaryatis', label: 'Damaryatış', badge: '4+5+8', codes: ['530080', '530160', '510120'] },
+    { id: '530100', label: 'EKG', badge: '530100', codes: ['530100'] },
+    { id: '530080', label: 'Damar yolu', badge: '530080', codes: ['530080'] },
+    { id: '530160', label: 'IV', badge: '530160', codes: ['530160'] },
+    { id: '530350', label: 'Nebül', badge: '530350', codes: ['530350'] },
+    { id: '530360', label: 'Oksijen', badge: '530360', codes: ['530360'] },
+    { id: '510120', label: 'Yatış', badge: '510120', codes: ['510120'] },
+    { id: '530580', label: 'Pansuman', badge: '530580', codes: ['530580'] }
+  ];
+  const expandMacroEntries = selectedIds => {
+    const seen = new Set();
+    const list = [];
+    for (const entry of macroMenuEntries) {
+      if (!selectedIds.has(entry.id)) continue;
+      for (const code of entry.codes) {
+        if (seen.has(code)) continue;
+        const item = macroByCode.get(code);
+        if (item) { seen.add(code); list.push(item); }
+      }
+    }
+    return list;
+  };
+  const stackDockThemeKey = 'form-doldur:stack-dock-theme:v1';
+  const loadStackDockDark = () => {
+    try { return localStorage.getItem(stackDockThemeKey) === 'dark'; } catch { return false; }
+  };
+  const ensureStackDockStyle = () => {
+    if (document.getElementById('fd-stack-dock-style')) return;
+    const style = document.createElement('style');
+    style.id = 'fd-stack-dock-style';
+    style.textContent = `
+      @keyframes fdSdIn { from { opacity: 0; transform: translateX(-18px) scale(0.98); } to { opacity: 1; transform: translateX(0) scale(1); } }
+      .fd-sd-drawer {
+        --fd-bg: rgba(255, 255, 255, 0.96);
+        --fd-surface: #ffffff;
+        --fd-surface-2: #f4f7fb;
+        --fd-border: #ccd7e4;
+        --fd-text: #142233;
+        --fd-muted: #5a6a7d;
+        --fd-accent: #1d5b96;
+        --fd-accent-soft: #e6f0fa;
+        --fd-ok: #147a50;
+        --fd-ok-soft: #e3f5ec;
+        --fd-shadow: 0 18px 46px rgba(15, 32, 56, 0.24);
+        position: fixed;
+        left: 14px;
+        top: 50%;
+        transform: translateY(-50%);
+        z-index: 2147483647;
+        max-height: 88vh;
+        max-width: calc(100vw - 28px);
+        display: flex;
+        flex-direction: column;
+        background: var(--fd-bg);
+        color: var(--fd-text);
+        border: 1.5px solid var(--fd-border);
+        border-radius: 16px;
+        box-shadow: var(--fd-shadow);
+        backdrop-filter: blur(18px);
+        -webkit-backdrop-filter: blur(18px);
+        font: 14px/1.35 "Segoe UI", system-ui, Arial, sans-serif;
+        box-sizing: border-box;
+        overflow: hidden;
+        animation: fdSdIn 0.2s cubic-bezier(.22,.85,.25,1);
+      }
+      .fd-sd-drawer * { box-sizing: border-box; font-family: inherit; }
+      .fd-sd-drawer.fd-sd-dark {
+        --fd-bg: rgba(20, 26, 36, 0.96);
+        --fd-surface: #161d29;
+        --fd-surface-2: #1f2837;
+        --fd-border: rgba(255, 255, 255, 0.14);
+        --fd-text: #eef3f9;
+        --fd-muted: #97a6ba;
+        --fd-accent: #56b0ff;
+        --fd-accent-soft: rgba(86, 176, 255, 0.16);
+        --fd-ok: #2bd48a;
+        --fd-ok-soft: rgba(43, 212, 138, 0.16);
+        --fd-shadow: 0 22px 58px rgba(0, 0, 0, 0.62);
+      }
+      .fd-sd-head {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 6px;
+        padding: 8px 12px;
+        border-bottom: 1px solid var(--fd-border);
+        background: var(--fd-surface);
+      }
+      .fd-sd-head-left { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+      .fd-sd-head-right { display: flex; align-items: center; gap: 6px; }
+      .fd-sd-tab {
+        border: 1px solid var(--fd-border);
+        background: var(--fd-surface-2);
+        color: var(--fd-muted);
+        border-radius: 8px;
+        padding: 5px 10px;
+        font-size: 12px;
+        font-weight: 700;
+        cursor: pointer;
+      }
+      .fd-sd-tab.fd-sd-tab-active {
+        background: var(--fd-accent-soft);
+        border-color: var(--fd-accent);
+        color: var(--fd-accent);
+      }
+      .fd-sd-mini-btn {
+        border: 1px solid var(--fd-border);
+        background: var(--fd-surface-2);
+        color: var(--fd-text);
+        border-radius: 8px;
+        padding: 5px 9px;
+        font-size: 12px;
+        font-weight: 700;
+        cursor: pointer;
+      }
+      .fd-sd-mini-btn:hover { border-color: var(--fd-accent); }
+      .fd-sd-sub {
+        padding: 7px 14px 0;
+        font-size: 12px;
+        color: var(--fd-muted);
+      }
+      .fd-sd-body {
+        padding: 8px 12px 10px;
+        overflow: auto;
+        display: flex;
+        flex-direction: column;
+        gap: 6px;
+      }
+      .fd-sd-list {
+        display: flex;
+        flex-direction: column;
+        gap: 5px;
+      }
+      .fd-sd-grid-2 {
+        display: grid;
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        grid-auto-flow: column;
+        grid-template-rows: repeat(var(--fd-sd-rows, 10), max-content);
+        gap: 5px;
+        overflow-y: auto;
+        min-height: 85px;
+      }
+      @media (max-width: 640px) {
+        .fd-sd-grid-2 { grid-template-columns: 1fr; grid-auto-flow: row; grid-template-rows: auto; }
+      }
+      .fd-sd-card {
+        display: flex;
+        align-items: center;
+        gap: 7px;
+        width: 100%;
+        min-height: 34px;
+        padding: 6px 9px;
+        border-radius: 9px;
+        border: 1.5px solid var(--fd-border);
+        background: var(--fd-surface-2);
+        color: var(--fd-text);
+        text-align: left;
+        font-size: 13px;
+        font-weight: 600;
+        cursor: pointer;
+        touch-action: manipulation;
+        transition: transform 0.14s ease, border-color 0.14s ease, background 0.14s ease, box-shadow 0.14s ease;
+      }
+      .fd-sd-card:hover {
+        border-color: var(--fd-accent);
+        background: var(--fd-surface);
+        transform: translateX(2px);
+      }
+      .fd-sd-card.fd-sd-focus {
+        outline: 2.5px solid var(--fd-accent);
+        outline-offset: 1px;
+        border-color: var(--fd-accent);
+        background: var(--fd-surface);
+      }
+      .fd-sd-card[aria-pressed="true"] {
+        border-color: var(--fd-ok);
+        background: var(--fd-ok-soft);
+        box-shadow: 0 3px 12px rgba(20, 122, 80, 0.18);
+      }
+      .fd-sd-num {
+        flex: none;
+        min-width: 24px;
+        height: 24px;
+        padding: 0 5px;
+        border-radius: 7px;
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        font-size: 12px;
+        font-weight: 800;
+        background: var(--fd-surface);
+        border: 1px solid var(--fd-border);
+        color: var(--fd-accent);
+      }
+      .fd-sd-card[aria-pressed="true"] .fd-sd-num {
+        background: var(--fd-ok);
+        border-color: var(--fd-ok);
+        color: #ffffff;
+      }
+      .fd-sd-dark .fd-sd-card[aria-pressed="true"] .fd-sd-num { color: #052216; }
+      .fd-sd-name { flex: 1; min-width: 0; line-height: 1.25; }
+      .fd-sd-code {
+        flex: none;
+        font-family: Consolas, monospace;
+        font-size: 11.5px;
+        color: var(--fd-muted);
+        background: var(--fd-surface);
+        border: 1px solid var(--fd-border);
+        border-radius: 6px;
+        padding: 2px 6px;
+      }
+      .fd-sd-card.fd-sd-combo .fd-sd-code {
+        color: var(--fd-accent);
+        border-color: var(--fd-accent);
+        background: var(--fd-accent-soft);
+        font-weight: 800;
+      }
+      .fd-sd-controls {
+        display: grid;
+        grid-template-columns: 1fr 1fr;
+        gap: 6px;
+      }
+      @media (max-width: 640px) { .fd-sd-controls { grid-template-columns: 1fr; } }
+      .fd-sd-input, .fd-sd-select {
+        width: 100%;
+        padding: 7px 10px;
+        border-radius: 8px;
+        border: 1.5px solid var(--fd-border);
+        background: var(--fd-surface);
+        color: var(--fd-text);
+        font-size: 13px;
+        outline: none;
+      }
+      .fd-sd-input:focus, .fd-sd-select:focus { border-color: var(--fd-accent); }
+      .fd-sd-toolbar { display: flex; gap: 5px; flex-wrap: wrap; }
+      .fd-sd-tool-btn {
+        padding: 4px 9px;
+        border: 1px solid var(--fd-accent);
+        border-radius: 7px;
+        background: var(--fd-accent-soft);
+        color: var(--fd-accent);
+        font-size: 12px;
+        font-weight: 700;
+        cursor: pointer;
+      }
+      .fd-sd-tool-btn:disabled { opacity: 0.42; cursor: default; }
+      .fd-sd-status { font-size: 12px; color: var(--fd-muted); }
+      .fd-sd-status:empty { display: none; }
+      .fd-sd-foot {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 8px;
+        padding: 8px 12px;
+        border-top: 1px solid var(--fd-border);
+        background: var(--fd-surface);
+      }
+      .fd-sd-submit {
+        border: 0;
+        border-radius: 9px;
+        padding: 8px 14px;
+        font-size: 13px;
+        font-weight: 800;
+        background: var(--fd-ok);
+        color: #ffffff;
+        cursor: pointer;
+      }
+      .fd-sd-dark .fd-sd-submit { color: #052216; }
+      .fd-sd-submit:disabled { opacity: 0.38; cursor: default; }
+      .fd-sd-launcher {
+        position: fixed;
+        z-index: 2147483647;
+        width: 158px;
+        padding: 7px;
+        border-radius: 13px;
+        display: flex;
+        flex-direction: column;
+        gap: 6px;
+        background: var(--fd-bg);
+        color: var(--fd-text);
+        border: 1.5px solid var(--fd-border);
+        box-shadow: var(--fd-shadow);
+        backdrop-filter: blur(18px);
+        -webkit-backdrop-filter: blur(18px);
+        font: 14px/1.25 "Segoe UI", system-ui, Arial, sans-serif;
+        box-sizing: border-box;
+        animation: fdSdIn 0.16s cubic-bezier(.22,.85,.25,1);
+      }
+      .fd-sd-launcher * { box-sizing: border-box; font-family: inherit; }
+      .fd-sd-launch-btn {
+        width: 100%;
+        padding: 7px 10px;
+        border-radius: 9px;
+        border: 1.5px solid var(--fd-border);
+        background: var(--fd-surface-2);
+        color: var(--fd-text);
+        cursor: pointer;
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        text-align: left;
+        font-size: 13.5px;
+        font-weight: 700;
+        transition: transform 0.14s ease, border-color 0.14s ease, background 0.14s ease;
+      }
+      .fd-sd-launch-btn:hover,
+      .fd-sd-launch-btn.fd-sd-focus {
+        border-color: var(--fd-accent);
+        background: var(--fd-accent-soft);
+        transform: translateX(2px);
+        outline: none;
+      }
+      .fd-sd-launch-btn .fd-sd-num {
+        min-width: 22px;
+        height: 22px;
+        border-radius: 6px;
+        font-size: 12px;
+      }
+      .fd-sd-launch-btn:hover .fd-sd-num,
+      .fd-sd-launch-btn.fd-sd-focus .fd-sd-num {
+        background: var(--fd-accent);
+        border-color: var(--fd-accent);
+        color: #ffffff;
+      }
+      .fd-sd-dark .fd-sd-launch-btn:hover .fd-sd-num,
+      .fd-sd-dark .fd-sd-launch-btn.fd-sd-focus .fd-sd-num { color: #07131f; }
+      .fd-sd-launch-name { flex: 1; }
+      .fd-sd-launch-arrow { color: var(--fd-muted); font-size: 12px; }
+    `;
+    document.head.appendChild(style);
+  };
+  const toggleStackDockTheme = panel => {
+    const dark = !panel.classList.contains('fd-sd-dark');
+    panel.classList.toggle('fd-sd-dark', dark);
+    try { localStorage.setItem(stackDockThemeKey, dark ? 'dark' : 'light'); } catch {}
+  };
+
+  let quickLauncher = null;
+  let quickLauncherFocus = 0;
+  let lastQuickLauncherOrigin = { mode: 'left' };
+  let lastRightArrowTapAt = 0;
+  const isEditableElement = el => {
+    if (!el) return false;
+    if (el.isContentEditable) return true;
+    if (el.matches?.('textarea, select')) return !el.disabled && !el.readOnly;
+    if (el.matches?.('input')) {
+      const t = (el.type || 'text').toLowerCase();
+      if (['button', 'submit', 'reset', 'checkbox', 'radio'].includes(t)) return false;
+      return !el.disabled && !el.readOnly;
+    }
+    return false;
+  };
+  const isOutpatientScreenOpen = () => {
+    for (const { doc } of frameDocuments()) {
+      if (doc.querySelectorAll('input[name="pol.triaj"]').length === 1 &&
+          outpatientTabs(doc, 'doktor notları').length === 1) return true;
+    }
+    return false;
+  };
+  const closeQuickLauncher = () => {
+    quickLauncher?.remove();
+    quickLauncher = null;
+  };
+  const openQuickLauncher = (origin, focusIdx = 0) => {
+    if (shortcutBusy || outpatientRunning || macroMenuOpening || diagnosisMenuOpening) return;
+    closeMacroMenu();
+    closeDiagnosisMenu();
+    closeQuickLauncher();
+    ensureStackDockStyle();
+    lastQuickLauncherOrigin = origin || { mode: 'left' };
+    const box = document.createElement('div');
+    box.id = 'poliklinik-hizli-secici';
+    box.className = 'fd-sd-drawer fd-sd-launcher' + (loadStackDockDark() ? ' fd-sd-dark' : '');
+    box.style.top = '0px';
+    box.style.left = '0px';
+    box.style.transform = 'none';
+    const w = 158, h = 134, pad = 14;
+    if (lastQuickLauncherOrigin.mode === 'xy') {
+      const left = Math.min(window.innerWidth - w - pad, Math.max(pad, lastQuickLauncherOrigin.x - w / 2));
+      const top = Math.min(window.innerHeight - h - pad, Math.max(pad, lastQuickLauncherOrigin.y - h / 2));
+      box.style.left = Math.round(left) + 'px';
+      box.style.top = Math.round(top) + 'px';
+    } else {
+      box.style.left = pad + 'px';
+      box.style.top = Math.max(pad, Math.round((window.innerHeight - h) / 2)) + 'px';
+    }
+    const items = [
+      { num: '1', name: 'Kabul', arrow: '⚡', open: () => { closeQuickLauncher(); void runOutpatient(); } },
+      { num: '2', name: 'Makro', arrow: '→', open: () => { closeQuickLauncher(); void toggleMacroMenu(); } },
+      { num: '3', name: 'Tanı', arrow: '→', open: () => { closeQuickLauncher(); void toggleDiagnosisMenu(); } }
+    ];
+    const btns = items.map((item, idx) => {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'fd-sd-launch-btn';
+      btn.innerHTML = '<span class="fd-sd-num">' + item.num + '</span><span class="fd-sd-launch-name">' + item.name + '</span><span class="fd-sd-launch-arrow">' + item.arrow + '</span>';
+      btn.onclick = item.open;
+      btn.onmouseenter = () => setFocus(idx);
+      box.appendChild(btn);
+      return btn;
+    });
+    const setFocus = idx => {
+      quickLauncherFocus = (idx + btns.length) % btns.length;
+      btns.forEach((b, i) => b.classList.toggle('fd-sd-focus', i === quickLauncherFocus));
+    };
+    setFocus(focusIdx);
+    box._nav = {
+      move: d => setFocus(quickLauncherFocus + d),
+      openFocused: () => items[quickLauncherFocus]?.open(),
+      openIndex: i => items[i]?.open()
+    };
+    quickLauncher = box;
+    document.body.appendChild(box);
+  };
+  const toggleQuickLauncher = (mode, x, y) => {
+    if (quickLauncher?.isConnected || macroMenu?.isConnected || diagnosisMenu?.isConnected) {
+      closeQuickLauncher();
+      closeMacroMenu();
+      closeDiagnosisMenu();
+      return;
+    }
+    openQuickLauncher(mode === 'xy' ? { mode: 'xy', x, y } : { mode: 'left' }, 0);
+  };
+  const returnToQuickLauncher = focusIdx => {
+    openQuickLauncher(lastQuickLauncherOrigin, focusIdx);
+  };
+  const handleQuickLauncherKey = event => {
+    if (!quickLauncher?.isConnected || event.altKey || event.ctrlKey || event.shiftKey || event.metaKey) return false;
+    if (event.key === 'Escape' || event.code === 'Escape' || event.key === 'ArrowLeft') {
+      event.preventDefault(); event.stopPropagation(); closeQuickLauncher(); return true;
+    }
+    if (event.key === 'ArrowUp') { event.preventDefault(); event.stopPropagation(); quickLauncher._nav.move(-1); return true; }
+    if (event.key === 'ArrowDown') { event.preventDefault(); event.stopPropagation(); quickLauncher._nav.move(1); return true; }
+    if (event.key === 'ArrowRight') {
+      event.preventDefault(); event.stopPropagation();
+      if (quickLauncherFocus > 0) quickLauncher._nav.openFocused();
+      return true;
+    }
+    if (event.key === 'Enter' || ['Enter', 'NumpadEnter'].includes(event.code) ||
+        event.key === ' ' || event.code === 'Space') {
+      event.preventDefault(); event.stopPropagation(); quickLauncher._nav.openFocused(); return true;
+    }
+    if (event.key === '1' || ['Digit1', 'Numpad1'].includes(event.code)) {
+      event.preventDefault(); event.stopPropagation(); quickLauncher._nav.openIndex(0); return true;
+    }
+    if (event.key === '2' || ['Digit2', 'Numpad2'].includes(event.code)) {
+      event.preventDefault(); event.stopPropagation(); quickLauncher._nav.openIndex(1); return true;
+    }
+    if (event.key === '3' || ['Digit3', 'Numpad3'].includes(event.code)) {
+      event.preventDefault(); event.stopPropagation(); quickLauncher._nav.openIndex(2); return true;
+    }
+    return false;
+  };
   let macroMenu = null;
   let macroMenuKeys = null;
   const closeMacroMenu = () => {
@@ -1425,7 +1882,7 @@
         completed++;
       }
     } catch (error) {
-      alert('[3.6.71] Makro: ' + error.message);
+      alert('[3.6.72] Makro: ' + error.message);
     } finally {
       shortcutBusy = false;
       macroBatchActive = false;
@@ -1438,23 +1895,36 @@
   const handleMacroSelectionKey = event => {
     if (!macroMenu?.isConnected || !macroMenuKeys ||
         event.altKey || event.ctrlKey || event.shiftKey || event.metaKey) return false;
-    const digit = /^[0-9]$/u.test(event.key || '') ? event.key :
-      /^(?:Digit|Numpad)([0-9])$/u.exec(event.code || '')?.[1] ??
-      (event.keyCode >= 48 && event.keyCode <= 57 ? String(event.keyCode - 48) :
-       event.keyCode >= 96 && event.keyCode <= 105 ? String(event.keyCode - 96) : null);
+    const arrow = ['ArrowDown', 'ArrowUp', 'ArrowRight', 'ArrowLeft'].includes(event.key) ? event.key : null;
+    const digit = /^[1-9]$/u.test(event.key || '') ? event.key :
+      /^(?:Digit|Numpad)([1-9])$/u.exec(event.code || '')?.[1] ??
+      (event.keyCode >= 49 && event.keyCode <= 57 ? String(event.keyCode - 48) :
+       event.keyCode >= 97 && event.keyCode <= 105 ? String(event.keyCode - 96) : null);
     const enter = event.key === 'Enter' || ['Enter', 'NumpadEnter'].includes(event.code);
     const space = event.key === ' ' || event.code === 'Space' || event.keyCode === 32;
     const submit = enter || space;
-    if (digit === null && !submit) return false;
+    if (!arrow && digit === null && !submit) return false;
     event.preventDefault();
     event.stopPropagation();
+    if (arrow) {
+      if (arrow === 'ArrowLeft') { closeMacroMenu(); returnToQuickLauncher(1); return true; }
+      if (arrow === 'ArrowDown') macroMenuKeys.moveFocus(1);
+      else if (arrow === 'ArrowUp') macroMenuKeys.moveFocus(-1);
+      else macroMenuKeys.toggleFocused();
+      return true;
+    }
     const key = submit ? 'macro-menu-submit' : 'macro-menu-' + digit;
     if (event.repeat || pressedShortcuts.has(key)) return true;
     pressedShortcuts.add(key);
     if (submit) {
-      if (!macroMenuKeys.submit.disabled) macroMenuKeys.submit.click();
+      if (!macroMenuKeys.submit.disabled) {
+        macroMenuKeys.submit.click();
+      } else if (macroMenuKeys.hasFocus()) {
+        macroMenuKeys.toggleFocused();
+        if (enter && !macroMenuKeys.submit.disabled) macroMenuKeys.submit.click();
+      }
     } else {
-      macroMenuKeys.buttons.get(digit)?.click();
+      macroMenuKeys.selectDigit(digit);
     }
     return true;
   };
@@ -1470,65 +1940,140 @@
       await ensureMacroServiceList();
       const context = macroContext();
       assertMacroContext(context);
+      ensureStackDockStyle();
       const panel = document.createElement('div');
       panel.id = 'poliklinik-makro-menu';
-      panel.style.cssText = 'position:fixed;left:12px;top:20%;z-index:2147483647;background:white;color:#111;border:2px solid #285c8c;border-radius:8px;padding:12px;font:14px Arial;box-shadow:0 3px 14px #0005;display:flex;flex-direction:column;gap:6px;max-height:75vh;max-width:calc(100vw - 24px);overflow:auto;box-sizing:border-box';
-      const heading = document.createElement('strong');
-      heading.textContent = 'Makrolar · Rakam: seç · Boşluk / Enter: ekle · Esc: kapat';
-      panel.appendChild(heading);
-      const selectedCodes = new Set();
+      panel.className = 'fd-sd-drawer' + (loadStackDockDark() ? ' fd-sd-dark' : '');
+      panel.style.width = '372px';
+
+      const head = document.createElement('div');
+      head.className = 'fd-sd-head';
+      const headLeft = document.createElement('div');
+      headLeft.className = 'fd-sd-head-left';
+      const tabMacro = document.createElement('button');
+      tabMacro.type = 'button';
+      tabMacro.className = 'fd-sd-tab fd-sd-tab-active';
+      tabMacro.textContent = 'Alt+5 Makro';
+      const tabDx = document.createElement('button');
+      tabDx.type = 'button';
+      tabDx.className = 'fd-sd-tab';
+      tabDx.textContent = 'Alt+6 Tanı';
+      tabDx.onclick = () => { closeMacroMenu(); void toggleDiagnosisMenu(); };
+      headLeft.append(tabMacro, tabDx);
+
+      const headRight = document.createElement('div');
+      headRight.className = 'fd-sd-head-right';
+      const themeBtn = document.createElement('button');
+      themeBtn.type = 'button';
+      themeBtn.className = 'fd-sd-mini-btn';
+      themeBtn.textContent = 'Tema';
+      themeBtn.onclick = () => toggleStackDockTheme(panel);
+      const close = document.createElement('button');
+      close.type = 'button';
+      close.className = 'fd-sd-mini-btn';
+      close.textContent = 'Kapat';
+      close.onclick = closeMacroMenu;
+      headRight.append(themeBtn, close);
+      head.append(headLeft, headRight);
+
+      const sub = document.createElement('div');
+      sub.className = 'fd-sd-sub';
+      sub.textContent = '1–9 veya ↑↓ gez · → seç/bırak · ← geri menü · Boşluk / Enter: ekle · Esc: kapat';
+
       const body = document.createElement('div');
-      body.style.cssText = 'display:flex;gap:12px;align-items:flex-start';
+      body.className = 'fd-sd-body';
       const choices = document.createElement('div');
-      choices.style.cssText = 'display:flex;flex-direction:column;gap:6px;min-width:210px';
-      const actions = document.createElement('div');
-      actions.style.cssText = 'display:flex;flex-direction:column;gap:8px;position:sticky;top:0';
+      choices.className = 'fd-sd-list';
+
+      const foot = document.createElement('div');
+      foot.className = 'fd-sd-foot';
+      const status = document.createElement('span');
+      status.className = 'fd-sd-status';
+      status.textContent = 'Seçim bekleniyor.';
       const submit = document.createElement('button');
       submit.type = 'button';
+      submit.className = 'fd-sd-submit';
       submit.textContent = 'Ekle (0)';
       submit.disabled = true;
-      submit.style.cssText = 'min-width:88px;min-height:48px;padding:10px 14px;font:bold 15px Arial;cursor:pointer';
+      foot.append(status, submit);
+
+      const selectedIds = new Set();
       const numberButtons = new Map();
-      for (const [index, item] of macroItems.entries()) {
+      const orderedButtons = [];
+      let focusIdx = 0;
+
+      const applyFocus = idx => {
+        if (!orderedButtons.length) return;
+        focusIdx = (idx + orderedButtons.length) % orderedButtons.length;
+        orderedButtons.forEach((btn, i) => btn.classList.toggle('fd-sd-focus', i === focusIdx));
+        orderedButtons[focusIdx].scrollIntoView({ block: 'nearest' });
+      };
+
+      const syncFooter = () => {
+        const expanded = expandMacroEntries(selectedIds);
+        submit.disabled = expanded.length === 0;
+        submit.textContent = 'Ekle (' + expanded.length + ')';
+        status.textContent = expanded.length
+          ? expanded.map(i => i.label).join(' + ')
+          : 'Seçim bekleniyor.';
+      };
+
+      for (const [index, entry] of macroMenuEntries.entries()) {
         const button = document.createElement('button');
         button.type = 'button';
         const number = String(index + 1);
-        button.textContent = number + ' · ' + item.label + ' (' + item.code + ')';
+        button.className = 'fd-sd-card' + (entry.codes.length > 1 ? ' fd-sd-combo' : '');
         button.setAttribute('aria-keyshortcuts', number);
-        numberButtons.set(number, button);
         button.setAttribute('aria-pressed', 'false');
-        button.style.cssText = 'min-height:42px;padding:10px 14px;border:2px solid #c4ced8;border-radius:6px;background:#f4f6f8;color:#111;font:14px Arial;text-align:left;cursor:pointer;touch-action:manipulation';
+        const numSpan = document.createElement('span');
+        numSpan.className = 'fd-sd-num';
+        numSpan.textContent = number;
+        const nameSpan = document.createElement('span');
+        nameSpan.className = 'fd-sd-name';
+        nameSpan.textContent = entry.label;
+        const codeSpan = document.createElement('span');
+        codeSpan.className = 'fd-sd-code';
+        codeSpan.textContent = entry.badge;
+        button.append(numSpan, nameSpan, codeSpan);
         button.addEventListener('click', () => {
-          const selected = !selectedCodes.has(item.code);
-          if (selected) selectedCodes.add(item.code);
-          else selectedCodes.delete(item.code);
+          applyFocus(index);
+          const selected = !selectedIds.has(entry.id);
+          if (selected) selectedIds.add(entry.id);
+          else selectedIds.delete(entry.id);
           button.setAttribute('aria-pressed', String(selected));
-          button.style.backgroundColor = selected ? '#176b48' : '#f4f6f8';
-          button.style.color = selected ? '#fff' : '#111';
-          button.style.borderColor = selected ? '#176b48' : '#c4ced8';
-          submit.disabled = selectedCodes.size === 0;
-          submit.textContent = 'Ekle (' + selectedCodes.size + ')';
+          syncFooter();
         });
+        numberButtons.set(number, { button, index });
+        orderedButtons.push(button);
         choices.appendChild(button);
       }
+      applyFocus(0);
+
       submit.addEventListener('click', () => {
         if (submit.disabled) return;
+        const expanded = expandMacroEntries(selectedIds);
+        if (!expanded.length) return;
         submit.disabled = true;
-        void runMacroBatch(context, macroItems.filter(item => selectedCodes.has(item.code)));
+        void runMacroBatch(context, expanded);
       });
-      const close = document.createElement('button');
-      close.type = 'button';
-      close.textContent = 'Kapat';
-      close.style.cssText = 'min-height:40px;padding:8px 12px;cursor:pointer';
-      close.onclick = closeMacroMenu;
-      actions.append(submit, close);
-      body.append(choices, actions);
-      panel.appendChild(body);
-      macroMenuKeys = { buttons: numberButtons, submit };
+
+      body.appendChild(choices);
+      panel.append(head, sub, body, foot);
+      macroMenuKeys = {
+        buttons: numberButtons,
+        submit,
+        hasFocus: () => orderedButtons.length > 0,
+        moveFocus: delta => applyFocus(focusIdx + delta),
+        toggleFocused: () => orderedButtons[focusIdx]?.click(),
+        selectDigit: digit => {
+          const hit = numberButtons.get(digit);
+          if (hit) hit.button.click();
+        }
+      };
       macroMenu = panel;
       document.body.appendChild(panel);
     } catch (error) {
-      alert('[3.6.71] Makro: ' + error.message);
+      alert('[3.6.72] Makro: ' + error.message);
     } finally {
       macroMenuOpening = false;
     }
@@ -1903,14 +2448,48 @@
         try { return diagnosisPatientRows(context.root); } catch (_) { return null; }
       }, 'Hasta tanı tablosu açılamadı.');
       context.diagnosisSnapshot = diagnosisSignature(rows);
+      ensureStackDockStyle();
       const panel = document.createElement('div');
       panel.id = 'poliklinik-tani-menu';
-      panel.style.cssText = 'position:fixed;left:12px;top:8%;max-height:84vh;max-width:calc(100vw - 24px);width:680px;overflow:auto;box-sizing:border-box;z-index:2147483647;background:white;color:#111;border:2px solid #285c8c;border-radius:8px;padding:14px;font:14px Arial;display:flex;flex-direction:column;gap:10px;box-shadow:0 3px 14px #0005';
-      const heading = document.createElement('strong');
-      heading.textContent = 'Tanı değiştir · Alt+6 / Esc ile kapat';
+      panel.className = 'fd-sd-drawer' + (loadStackDockDark() ? ' fd-sd-dark' : '');
+      panel.style.width = '760px';
+
+      const head = document.createElement('div');
+      head.className = 'fd-sd-head';
+      const headLeft = document.createElement('div');
+      headLeft.className = 'fd-sd-head-left';
+      const tabMacro = document.createElement('button');
+      tabMacro.type = 'button';
+      tabMacro.className = 'fd-sd-tab';
+      tabMacro.textContent = 'Alt+5 Makro';
+      tabMacro.onclick = () => { closeDiagnosisMenu(); void toggleMacroMenu(); };
+      const tabDx = document.createElement('button');
+      tabDx.type = 'button';
+      tabDx.className = 'fd-sd-tab fd-sd-tab-active';
+      tabDx.textContent = 'Alt+6 Tanı';
+      headLeft.append(tabMacro, tabDx);
+
+      const headRight = document.createElement('div');
+      headRight.className = 'fd-sd-head-right';
+      const themeBtn = document.createElement('button');
+      themeBtn.type = 'button';
+      themeBtn.className = 'fd-sd-mini-btn';
+      themeBtn.textContent = 'Tema';
+      themeBtn.onclick = () => toggleStackDockTheme(panel);
+      const close = document.createElement('button');
+      close.type = 'button';
+      close.className = 'fd-sd-mini-btn';
+      close.textContent = 'Kapat';
+      close.onclick = closeDiagnosisMenu;
+      headRight.append(themeBtn, close);
+      head.append(headLeft, headRight);
+
+      const body = document.createElement('div');
+      body.className = 'fd-sd-body';
+
       const oldSelect = document.createElement('select');
+      oldSelect.className = 'fd-sd-select';
       oldSelect.setAttribute('aria-label', 'Değiştirilecek mevcut tanı');
-      oldSelect.style.cssText = 'padding:10px;font:14px Arial';
       let oldIndex = rows.length === 1 ? 0 : -1;
       if (rows.length !== 1) {
         const option = document.createElement('option');
@@ -1926,31 +2505,46 @@
       });
       oldSelect.value = String(oldIndex);
       oldSelect.disabled = rows.length < 2;
+      oldSelect.hidden = rows.length < 2;
+
+      const controls = document.createElement('div');
+      controls.className = 'fd-sd-controls';
       const numberInput = document.createElement('input');
+      numberInput.className = 'fd-sd-input';
       numberInput.type = 'text';
       numberInput.inputMode = 'numeric';
       numberInput.maxLength = 2;
-      numberInput.placeholder = 'Tanı numarası yaz + Boşluk (ör. 12)';
+      numberInput.placeholder = 'No + Boşluk';
       numberInput.setAttribute('aria-label', 'Tanı sıra numarası');
-      numberInput.style.cssText = 'padding:12px;font:bold 16px Arial';
-      const numberStatus = document.createElement('div');
-      numberStatus.setAttribute('role', 'status');
-      numberStatus.textContent = 'Numarayı yazıp Boşluk’a bas: tanıyı uygula ve kaydet.';
+      numberInput.style.fontWeight = '700';
+
       const search = document.createElement('input');
+      search.className = 'fd-sd-input';
       search.type = 'search';
-      search.placeholder = 'Tanı kodu veya adıyla ara';
+      search.placeholder = 'Kod veya tanı ara';
       search.setAttribute('aria-label', 'Sık kullanılan tanılarda ara');
-      search.style.cssText = 'padding:10px;font:14px Arial';
+      controls.append(numberInput, search);
+
+      const numberStatus = document.createElement('div');
+      numberStatus.className = 'fd-sd-status';
+      numberStatus.setAttribute('role', 'status');
+      numberStatus.textContent = '';
+
       const buttons = document.createElement('div');
-      buttons.style.cssText = 'display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:6px';
+      buttons.className = 'fd-sd-grid-2';
       const selected = new Map();
       const chosenLabel = document.createElement('div');
+      chosenLabel.className = 'fd-sd-status';
       chosenLabel.textContent = 'Yeni tanı seçilmedi.';
+      const foot = document.createElement('div');
+      foot.className = 'fd-sd-foot';
       const submit = document.createElement('button');
       submit.type = 'button';
+      submit.className = 'fd-sd-submit';
       submit.textContent = rows.length ? 'Seçilen tanıyla değiştir ve kaydet' : 'Tanıyı ekle ve kaydet';
       submit.disabled = true;
-      submit.style.cssText = 'padding:12px;font:bold 14px Arial;cursor:pointer';
+      foot.append(chosenLabel, submit);
+
       const update = () => {
         submit.disabled = !selected.size || (rows.length > 0 && oldIndex < 0);
         chosenLabel.textContent = selected.size ?
@@ -1958,24 +2552,43 @@
       };
       let order = loadDiagnosisOrder();
       let draft = null, source = null, expanded = false;
+      let focusIdx = -1;
+      let visibleCards = [];
       const toolbar = document.createElement('div');
-      toolbar.style.cssText = 'display:flex;gap:6px;flex-wrap:wrap';
+      toolbar.className = 'fd-sd-toolbar';
       const action = (text, fn) => {
         const b = document.createElement('button');
         b.type = 'button';
+        b.className = 'fd-sd-tool-btn';
         b.textContent = text;
-        b.style.cssText = 'padding:8px 12px;border:1px solid #285c8c;border-radius:6px;background:#eef6ff;color:#15395d;cursor:pointer';
         b.onclick = fn;
         toolbar.append(b);
         return b;
       };
       const fold = text => text.toLocaleLowerCase('tr-TR').replace(/ı/g,'i')
         .normalize('NFD').replace(/[\u0300-\u036f.\s]/g,'');
+
+      const applyCardFocus = idx => {
+        if (!visibleCards.length) { focusIdx = -1; return; }
+        focusIdx = Math.max(0, Math.min(visibleCards.length - 1, idx));
+        visibleCards.forEach((entry, i) => entry.btn.classList.toggle('fd-sd-focus', i === focusIdx));
+        if (!draft) {
+          selected.clear();
+          selected.set(visibleCards[focusIdx].item.code, visibleCards[focusIdx].item);
+          visibleCards.forEach((entry, i) => entry.btn.setAttribute('aria-pressed', String(i === focusIdx)));
+          update();
+        }
+        visibleCards[focusIdx].btn.focus({ preventScroll: true });
+        visibleCards[focusIdx].btn.scrollIntoView({ block: 'nearest' });
+      };
+
       const render = () => {
         const list = draft || order;
         const query = fold(search.value);
         buttons.replaceChildren();
         buttons.scrollTop = 0;
+        visibleCards = [];
+        focusIdx = -1;
         panel.dataset.editing = String(!!draft);
         save.disabled = !!source;
         submit.hidden = !!draft;
@@ -1995,10 +2608,19 @@
           const active = draft ? source === item : selected.has(item.code);
           const b = document.createElement('button');
           b.type = 'button';
-          b.textContent = (index + 1) + '. ' + item.code + ' · ' + item.label;
+          b.className = 'fd-sd-card';
           b.setAttribute('aria-pressed', String(active));
-          b.style.cssText = 'min-height:42px;padding:8px;text-align:left;border:1px solid #aac0d2;border-radius:6px;cursor:pointer;' +
-            (active ? 'background:#176b48;color:white' : 'background:#f4f7fa;color:#142e45');
+          const numSpan = document.createElement('span');
+          numSpan.className = 'fd-sd-num';
+          numSpan.textContent = (index + 1) + '. ';
+          const codeSpan = document.createElement('span');
+          codeSpan.className = 'fd-sd-code';
+          codeSpan.textContent = item.code;
+          const nameSpan = document.createElement('span');
+          nameSpan.className = 'fd-sd-name';
+          nameSpan.textContent = ' · ' + item.label;
+          b.append(numSpan, codeSpan, nameSpan);
+          const cardPos = visibleCards.length;
           b.onclick = () => {
             const scroll = buttons.scrollTop;
             if (draft) {
@@ -2017,12 +2639,18 @@
             }
             render();
             buttons.scrollTop = source ? 0 : scroll;
+            if (!draft && !active && visibleCards[cardPos]) {
+              focusIdx = cardPos;
+              visibleCards[cardPos].btn.classList.add('fd-sd-focus');
+            }
           };
+          visibleCards.push({ btn: b, item });
           buttons.append(b);
         }
+        buttons.style.setProperty('--fd-sd-rows', String(Math.max(1, Math.ceil(visibleCards.length / 2))));
         if (!buttons.childElementCount) buttons.textContent = 'Eşleşen tanı bulunamadı.';
       };
-      const hint = 'Numarayı yazıp Boşluk tuşuyla uygula ve kaydet.';
+      const hint = '';
       const showAll = action('Tümünü göster (50)', () => {
         expanded = !expanded && !search.value;
         search.value = '';
@@ -2071,8 +2699,6 @@
         render();
         numberStatus.textContent = item ? item.code + ' · ' + item.label + ' — Boşluk ile kaydet' : hint;
       };
-      buttons.style.cssText += ';overflow-y:auto;min-height:85px;grid-auto-rows:max-content';
-      panel.style.width = '860px';
       render();
       oldSelect.onchange = () => { oldIndex = Number(oldSelect.value); update(); numberInput.focus(); };
       submit.onclick = () => {
@@ -2104,17 +2730,49 @@
         submit.disabled = true;
         void applyDiagnosisReplacement(context, [item], oldIndex);
       };
-      const close = document.createElement('button');
-      close.type = 'button';
-      close.textContent = 'Kapat';
-      close.onclick = closeDiagnosisMenu;
-      panel.append(heading, oldSelect, numberInput, numberStatus, toolbar, search, chosenLabel, buttons, submit, close);
+      panel._nav = {
+        move: key => {
+          if (!visibleCards.length) {
+            if (key === 'ArrowLeft' && !draft) { closeDiagnosisMenu(); returnToQuickLauncher(2); return true; }
+            return false;
+          }
+          const singleCol = window.innerWidth <= 640;
+          const rowsPerCol = singleCol ? visibleCards.length : Math.max(1, Math.ceil(visibleCards.length / 2));
+          if (focusIdx < 0) {
+            if (key === 'ArrowLeft' && !draft) { closeDiagnosisMenu(); returnToQuickLauncher(2); return true; }
+            applyCardFocus(0);
+            return true;
+          }
+          if (key === 'ArrowDown') {
+            if (focusIdx + 1 < visibleCards.length) applyCardFocus(focusIdx + 1);
+          } else if (key === 'ArrowUp') {
+            if ((focusIdx === 0 || (!singleCol && focusIdx === rowsPerCol)) && !draft) {
+              visibleCards.forEach(e => e.btn.classList.remove('fd-sd-focus'));
+              focusIdx = -1;
+              numberInput.focus();
+            } else if (focusIdx > 0) {
+              applyCardFocus(focusIdx - 1);
+            }
+          } else if (key === 'ArrowRight') {
+            if (!singleCol && focusIdx + rowsPerCol < visibleCards.length) applyCardFocus(focusIdx + rowsPerCol);
+          } else if (key === 'ArrowLeft') {
+            if ((singleCol || focusIdx < rowsPerCol) && !draft) { closeDiagnosisMenu(); returnToQuickLauncher(2); return true; }
+            if (!singleCol && focusIdx >= rowsPerCol) applyCardFocus(focusIdx - rowsPerCol);
+          }
+          return true;
+        },
+        isEditing: () => !!draft,
+        hasFocusedCard: () => focusIdx >= 0 && !!visibleCards[focusIdx],
+        focusedCard: () => visibleCards[focusIdx]?.btn || null
+      };
+      body.append(oldSelect, controls, numberStatus, toolbar, buttons);
+      panel.append(head, body, foot);
       diagnosisMenu = panel;
       diagnosisMenuSubmit = submit;
       document.body.appendChild(panel);
       numberInput.focus();
     } catch (error) {
-      alert('[3.6.71] Tanı: ' + error.message);
+      alert('[3.6.72] Tanı: ' + error.message);
     } finally {
       diagnosisMenuOpening = false;
     }
@@ -2125,8 +2783,40 @@
     if (!diagnosisMenu?.isConnected || event.altKey || event.ctrlKey || event.shiftKey || event.metaKey) return false;
     const escape = event.key === 'Escape' || event.code === 'Escape';
     const enter = event.key === 'Enter' || ['Enter', 'NumpadEnter'].includes(event.code);
-    if (!escape && !enter) return false;
-    if (enter && event.target.closest?.('#poliklinik-tani-menu button')) return true;
+    const space = event.key === ' ' || event.code === 'Space' || event.keyCode === 32;
+    const arrow = ['ArrowDown', 'ArrowUp', 'ArrowLeft', 'ArrowRight'].includes(event.key) ? event.key : null;
+    const inTextInput = event.target?.matches?.('input[type="text"], input[type="search"], select');
+    if (arrow) {
+      if (inTextInput && arrow === 'ArrowLeft' && !event.target.value && !diagnosisMenu._nav?.isEditing()) {
+        event.preventDefault();
+        event.stopPropagation();
+        closeDiagnosisMenu();
+        returnToQuickLauncher(2);
+        return true;
+      }
+      if (inTextInput && arrow === 'ArrowRight' && !event.target.value) {
+        event.preventDefault();
+        event.stopPropagation();
+        diagnosisMenu._nav?.move('ArrowDown');
+        return true;
+      }
+      if (inTextInput && (arrow === 'ArrowLeft' || arrow === 'ArrowRight' || arrow === 'ArrowUp')) return false;
+      if (diagnosisMenu._nav?.move(arrow)) {
+        event.preventDefault();
+        event.stopPropagation();
+        return true;
+      }
+      return false;
+    }
+    const confirmOnCard = (enter || (space && !inTextInput)) && !diagnosisMenu._nav?.isEditing() && diagnosisMenu._nav?.hasFocusedCard();
+    if (confirmOnCard) {
+      event.preventDefault();
+      event.stopPropagation();
+      if (!event.repeat && diagnosisMenuSubmit && !diagnosisMenuSubmit.disabled) diagnosisMenuSubmit.click();
+      return true;
+    }
+    if (!escape && !enter && !(space && !inTextInput)) return false;
+    if ((enter || space) && event.target.closest?.('#poliklinik-tani-menu button')) return true;
     event.preventDefault();
     event.stopPropagation();
     if (event.repeat) return true;
@@ -2308,6 +2998,34 @@
         ctrlTap.reset();
         if (event.target === view) shiftTap.reset();
       }, true);
+      view.addEventListener('mousedown', event => {
+        if (event.button !== 1) {
+          if (quickLauncher?.isConnected && !event.target?.closest?.('#poliklinik-hizli-secici')) {
+            closeQuickLauncher();
+          }
+          return;
+        }
+        if (!isOutpatientScreenOpen()) return;
+        event.preventDefault();
+        event.stopPropagation();
+        let x = event.clientX, y = event.clientY;
+        try {
+          let cur = view;
+          while (cur && cur !== window && cur.frameElement) {
+            const rect = cur.frameElement.getBoundingClientRect();
+            x += rect.left;
+            y += rect.top;
+            cur = cur.parent;
+          }
+        } catch (_) {}
+        toggleQuickLauncher('xy', x, y);
+      }, true);
+      view.addEventListener('auxclick', event => {
+        if (event.button === 1 && isOutpatientScreenOpen()) {
+          event.preventDefault();
+          event.stopPropagation();
+        }
+      }, true);
       view.addEventListener('keydown', event => {
         if (event.isTrusted && ['F8','F24'].includes(event.key) &&
             !event.altKey && !event.ctrlKey && !event.shiftKey && !event.metaKey && registrationOpen()) {
@@ -2318,7 +3036,24 @@
         }
         ctrlTap.keydown(event);
         shiftTap.keydown(event);
+        if (handleQuickLauncherKey(event)) return;
         if (handleDiagnosisMenuKey(event)) return;
+        if (!quickLauncher?.isConnected && !macroMenu?.isConnected && !diagnosisMenu?.isConnected) {
+          if (event.key === 'ArrowRight' && !event.altKey && !event.ctrlKey && !event.shiftKey && !event.metaKey &&
+              !event.repeat && !isEditableElement(event.target) && isOutpatientScreenOpen()) {
+            const now = Date.now();
+            if (now - lastRightArrowTapAt <= 420) {
+              lastRightArrowTapAt = 0;
+              event.preventDefault();
+              event.stopPropagation();
+              openQuickLauncher({ mode: 'left' }, 0);
+              return;
+            }
+            lastRightArrowTapAt = now;
+          } else if (event.key !== 'ArrowRight') {
+            lastRightArrowTapAt = 0;
+          }
+        }
         if (diagnosisMenu?.dataset.editing === 'true' && !isDiagnosisMenuKey(event)) {
           if (event.altKey || ['F8','F24'].includes(event.key)) event.preventDefault();
           event.stopPropagation();
