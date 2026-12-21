@@ -1,4 +1,4 @@
-// Form Doldur uygulaması — sürüm 3.6.75
+// Form Doldur uygulaması — sürüm 3.6.76
 (() => {
   'use strict';
   if (!['http:', 'https:'].includes(location.protocol)) return;
@@ -1925,34 +1925,6 @@
       await waitForField(() => field.isConnected && field.value === value, 'Gözlem çıkış değeri doğrulanamadı.');
     }
     checkPatient();
-    if (!shown(anchor)) openOutpatientTab(root, 'muayene bilgileri');
-    await waitForField(() => shown(anchor), 'Triyaj alanı görünür değil.');
-    const yellow = text => normalize(text || '') === 'sarı';
-    if (!yellow(anchor.value)) {
-      const triggers = [...(anchor.closest('.x-form-item,.x-field')?.querySelectorAll('.x-form-trigger') || [])]
-        .filter(trigger => shown(trigger) && !trigger.closest('[disabled],[aria-disabled="true"],.x-item-disabled,.x-disabled'));
-      if (anchor.disabled || triggers.length !== 1) throw new Error('Triyaj seçim düğmesi bulunamadı.');
-      const selector = '.x-boundlist,.x-combo-list,[role="listbox"]';
-      const visibleBefore = new Set([...doc.querySelectorAll(selector)].filter(shown));
-      checkPatient();
-      triggers[0].click();
-      const option = await waitForField(() => {
-        const options = new Set();
-        for (const list of doc.querySelectorAll(selector)) {
-          if (!shown(list) || visibleBefore.has(list)) continue;
-          for (const item of list.querySelectorAll('.x-boundlist-item,.x-combo-list-item,[role="option"]')) {
-            if (shown(item) && yellow(item.textContent) && !item.closest('[aria-disabled="true"],.x-item-disabled')) options.add(item);
-          }
-        }
-        if (options.size > 1) throw new Error('Birden fazla Sarı triyaj seçeneği bulundu.');
-        return [...options][0];
-      }, 'Sarı triyaj seçeneği bulunamadı.');
-      checkPatient();
-      option.click();
-      await waitForField(() => yellow(anchor.value), 'Sarı triyaj seçimi doğrulanamadı.');
-    }
-    checkPatient();
-    openOutpatientTab(root, 'acil bilgileri');
   };
   const runMacroBatch = async (original, selected) => {
     if (shortcutBusy || outpatientRunning || macroBatchActive || !selected.length) return;
@@ -1987,19 +1959,19 @@
         completed++;
       }
       if (!macroBatchCancel && completed === selected.length && selected.some(item => item.code === '510120')) {
-        text.textContent = 'Gözlem ve triyaj hazırlanıyor…';
+        text.textContent = 'Gözlem hazırlanıyor…';
         await prepareObservation(original);
         observationReady = true;
       }
     } catch (error) {
-      alert('[3.6.75] Makro: ' + error.message);
+      alert('[3.6.76] Makro: ' + error.message);
     } finally {
       shortcutBusy = false;
       macroBatchActive = false;
       stop.remove();
       text.textContent = completed + '/' + selected.length + ' makro listede doğrulandı.' +
         (completed < selected.length ? ' Kalanlar gönderilmedi.' : '') +
-        (observationReady ? ' Gözlem ve sarı triyaj hazır. Çıkış saatini kontrol edip kaydet.' : '');
+        (observationReady ? ' Gözlem hazır. Çıkış saatini kontrol edip kaydet.' : '');
       setTimeout(() => progress.remove(), 5000);
     }
   };
@@ -2184,7 +2156,7 @@
       macroMenu = panel;
       document.body.appendChild(panel);
     } catch (error) {
-      alert('[3.6.75] Makro: ' + error.message);
+      alert('[3.6.76] Makro: ' + error.message);
     } finally {
       macroMenuOpening = false;
     }
@@ -2883,7 +2855,7 @@
       document.body.appendChild(panel);
       numberInput.focus();
     } catch (error) {
-      alert('[3.6.75] Tanı: ' + error.message);
+      alert('[3.6.76] Tanı: ' + error.message);
     } finally {
       diagnosisMenuOpening = false;
     }

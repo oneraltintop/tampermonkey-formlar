@@ -47,7 +47,7 @@ with sync_playwright() as playwright:
     assert page.locator("#check").is_checked()
     assert page.locator("#endDate").input_value() == "01.01.2027"
     assert page.locator("#endTime").input_value() == "00:30"
-    assert page.locator('input[name="pol.triaj"]').input_value() == "Sarı"
+    assert page.locator('input[name="pol.triaj"]').input_value() == "Yeşil"
     page.evaluate(prepare)
-    assert page.evaluate("triggers===1 && saves===0")
+    assert page.evaluate("triggers===0 && saves===0")
     browser.close()
