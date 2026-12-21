@@ -1,4 +1,4 @@
-// Form Doldur uygulaması — sürüm 3.6.73
+// Form Doldur uygulaması — sürüm 3.6.74
 (() => {
   'use strict';
   if (!['http:', 'https:'].includes(location.protocol)) return;
@@ -1483,8 +1483,8 @@
       box.style.top = Math.max(pad, Math.round((window.innerHeight - h) / 2)) + 'px';
     }
     const items = [
-      { num: '2', name: 'Makro', arrow: '→', open: () => { closeQuickLauncher(); void toggleMacroMenu(); } },
-      { num: '3', name: 'Tanı', arrow: '→', open: () => { closeQuickLauncher(); void toggleDiagnosisMenu(); } }
+      { num: '1', name: 'Makro', arrow: '→', open: () => { closeQuickLauncher(); void toggleMacroMenu(); } },
+      { num: '2', name: 'Tanı', arrow: '→', open: () => { closeQuickLauncher(); void toggleDiagnosisMenu(); } }
     ];
     const btns = items.map((item, idx) => {
       const btn = document.createElement('button');
@@ -1537,8 +1537,8 @@
         event.key === ' ' || event.code === 'Space') {
       event.preventDefault(); event.stopPropagation(); quickLauncher._nav.openFocused(); return true;
     }
-    const number = /^(?:Digit|Numpad)([23])$/.exec(event.code)?.[1] || event.key;
-    if (number === '2' || number === '3') {
+    const number = /^(?:Digit|Numpad)([12])$/.exec(event.code)?.[1] || event.key;
+    if (number === '1' || number === '2') {
       event.preventDefault(); event.stopPropagation(); quickLauncher._nav.openNumber(number); return true;
     }
     return false;
@@ -1876,7 +1876,7 @@
         completed++;
       }
     } catch (error) {
-      alert('[3.6.73] Makro: ' + error.message);
+      alert('[3.6.74] Makro: ' + error.message);
     } finally {
       shortcutBusy = false;
       macroBatchActive = false;
@@ -2067,7 +2067,7 @@
       macroMenu = panel;
       document.body.appendChild(panel);
     } catch (error) {
-      alert('[3.6.73] Makro: ' + error.message);
+      alert('[3.6.74] Makro: ' + error.message);
     } finally {
       macroMenuOpening = false;
     }
@@ -2766,7 +2766,7 @@
       document.body.appendChild(panel);
       numberInput.focus();
     } catch (error) {
-      alert('[3.6.73] Tanı: ' + error.message);
+      alert('[3.6.74] Tanı: ' + error.message);
     } finally {
       diagnosisMenuOpening = false;
     }
