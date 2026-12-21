@@ -72,4 +72,13 @@ with sync_playwright() as playwright:
     assert page.locator("#legacyDate").input_value() == "01.01.2027"
     assert page.locator("#legacyTime").input_value() == "00:30"
     assert page.evaluate("triggers===0 && saves===0")
+    # Ext JS can use a button without an ARIA role and store state on its wrapper.
+    page.locator("#observation .x-field").evaluate("""field => {
+        field.classList.add('x-form-cb-checked');
+        field.innerHTML = '<label for="ext-checkbox">Müşahedeye Alındı:</label>' +
+            '<input id="ext-checkbox" class="x-form-checkbox" type="button" onclick="window.toggled=true">';
+    }""")
+    page.evaluate(prepare)
+    assert not page.evaluate("window.toggled")
+    assert not page.locator("#discharged").is_checked()
     browser.close()

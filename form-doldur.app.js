@@ -1,4 +1,4 @@
-// Form Doldur uygulaması — sürüm 3.6.77
+// Form Doldur uygulaması — sürüm 3.6.78
 (() => {
   'use strict';
   if (!['http:', 'https:'].includes(location.protocol)) return;
@@ -1844,21 +1844,25 @@
       throw error;
     }
   };
-  const observationLabel = text => cleanLabel(text).replace(/müşah[ae]deye/gu, 'gözleme').replace(/müşah[ae]de/gu, 'gözlem');
+  const observationLabel = text => cleanLabel(text).replace(/[?]+$/u, '').trim()
+    .replace(/m[üu]şah[ae]deye/gu, 'gözleme').replace(/m[üu]şah[ae]de/gu, 'gözlem');
   const observationControl = (root, names, selector) => {
     const fields = new Set();
     const add = field => {
       if (field?.matches(selector) && root.contains(field) && shown(field)) fields.add(field);
     };
     for (const field of root.querySelectorAll(selector)) {
-      if (names.includes(observationLabel(field.getAttribute('aria-label') || ''))) add(field);
+      const ariaLabel = (field.getAttribute('aria-labelledby') || '').split(/\s+/u)
+        .map(id => root.ownerDocument.getElementById(id)?.textContent || '').join(' ');
+      if ([field.getAttribute('aria-label'), ariaLabel].some(label =>
+          names.includes(observationLabel(label || '')))) add(field);
     }
     for (const label of root.querySelectorAll('label,.x-form-item-label,.x-form-cb-label,legend,td,span')) {
       if (!shown(label) || !names.includes(observationLabel(label.textContent))) continue;
       const doc = root.ownerDocument;
       const target = label.getAttribute('for');
       if (target) {
-        const linked = doc.getElementById(target);
+        const linked = doc.getElementById(target) || doc.getElementById(target + '-inputEl');
         add(linked);
         linked?.querySelectorAll(selector).forEach(add);
         continue;
@@ -1924,14 +1928,21 @@
     if (edit && !edit.saves.length && edit.edits.length === 1) edit.edits[0].click();
     openOutpatientTab(root, 'acil bilgileri');
     const box = await waitForField(() => observationControl(root,
-      ['gözlem', 'gözleme al', 'gözlem alındı', 'gözleme alındı', 'gözlem altında',
+      ['gözlem', 'gözleme al', 'gözlem alındı', 'gözleme alındı', 'gözlem altında', 'gözlemde',
        'gözlem durumu', 'gözlem işlemi', 'gözlem işaretle'],
-      'input[type="checkbox"],[role="checkbox"]:not(:has(input[type="checkbox"]))'),
+      'input[type="checkbox"],button.x-form-checkbox,input.x-form-checkbox,' +
+      '[role="checkbox"]:not(:has(input[type="checkbox"],.x-form-checkbox))'),
       'Acil Bilgileri sekmesinde Gözlem kutusu bulunamadı.');
     checkPatient();
-    const checked = () => box.matches('input') ? box.checked : box.getAttribute('aria-checked') === 'true';
+    const checked = () => {
+      if (box.matches('input[type="checkbox"]')) return box.checked;
+      const aria = box.getAttribute('aria-checked');
+      if (aria === 'true' || aria === 'false') return aria === 'true';
+      return !!box.closest('.x-form-cb-checked,.x-form-checkbox-checked,.x-form-field-checked');
+    };
     if (!checked()) {
-      if (box.disabled || box.getAttribute('aria-disabled') === 'true') throw new Error('Gözlem kutusu etkin değil.');
+      if (box.closest('[disabled],[aria-disabled="true"],.x-item-disabled,.x-form-disabled'))
+        throw new Error('Müşahade kutusu etkin değil.');
       box.click();
     }
     const dateInput = 'input:not([type="hidden"]):not([type="checkbox"])';
@@ -2001,7 +2012,7 @@
         observationReady = true;
       }
     } catch (error) {
-      alert('[3.6.77] Makro: ' + error.message);
+      alert('[3.6.78] Makro: ' + error.message);
     } finally {
       shortcutBusy = false;
       macroBatchActive = false;
@@ -2193,7 +2204,7 @@
       macroMenu = panel;
       document.body.appendChild(panel);
     } catch (error) {
-      alert('[3.6.77] Makro: ' + error.message);
+      alert('[3.6.78] Makro: ' + error.message);
     } finally {
       macroMenuOpening = false;
     }
@@ -2892,7 +2903,7 @@
       document.body.appendChild(panel);
       numberInput.focus();
     } catch (error) {
-      alert('[3.6.77] Tanı: ' + error.message);
+      alert('[3.6.78] Tanı: ' + error.message);
     } finally {
       diagnosisMenuOpening = false;
     }
