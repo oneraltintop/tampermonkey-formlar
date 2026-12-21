@@ -1,4 +1,4 @@
-// Form Doldur uygulaması — sürüm 3.6.74
+// Form Doldur uygulaması — sürüm 3.6.75
 (() => {
   'use strict';
   if (!['http:', 'https:'].includes(location.protocol)) return;
@@ -1844,6 +1844,116 @@
       throw error;
     }
   };
+  const observationControl = (root, names, selector) => {
+    const fields = new Set();
+    const add = field => {
+      if (field?.matches(selector) && root.contains(field) && shown(field)) fields.add(field);
+    };
+    for (const field of root.querySelectorAll(selector)) {
+      if (names.includes(cleanLabel(field.getAttribute('aria-label') || ''))) add(field);
+    }
+    for (const label of root.querySelectorAll('label, .x-form-item-label, legend')) {
+      if (!shown(label) || !names.includes(cleanLabel(label.textContent))) continue;
+      if (label.htmlFor) add(root.ownerDocument.getElementById(label.htmlFor));
+      else (label.closest('.x-form-item,.x-field,fieldset') || label).querySelectorAll(selector).forEach(add);
+    }
+    if (fields.size > 1) throw new Error('Birden fazla gözlem veya tarih/saat alanı bulundu.');
+    return [...fields][0];
+  };
+  const observationEnd = (date, time) => {
+    const local = /^(\d{2})\.(\d{2})\.(\d{4})$/u.exec(date);
+    const iso = /^(\d{4})-(\d{2})-(\d{2})$/u.exec(date);
+    const clock = /^(\d{1,2}):(\d{2})$/u.exec(time);
+    if ((!local && !iso) || !clock) throw new Error('Gözlem giriş tarihi veya saati okunamadı.');
+    const [year, month, day] = (iso ? iso.slice(1) : [local[3], local[2], local[1]]).map(Number);
+    const hour = Number(clock[1]), minute = Number(clock[2]);
+    const start = new Date(Date.UTC(year, month - 1, day, hour, minute));
+    if (start.getUTCFullYear() !== year || start.getUTCMonth() !== month - 1 ||
+        start.getUTCDate() !== day || hour > 23 || minute > 59) {
+      throw new Error('Gözlem giriş tarihi veya saati geçersiz.');
+    }
+    start.setUTCHours(start.getUTCHours() + 1);
+    const end = start.toISOString();
+    return { iso: end.slice(0, 10), date: end.slice(0, 10).split('-').reverse().join('.'), time: end.slice(11, 16) };
+  };
+  const prepareObservation = async context => {
+    const { root, doc, anchor } = context;
+    const checkPatient = () => {
+      if (macroBatchCancel || !root.isConnected || !anchor.isConnected ||
+          !macroPatientStable(context) || macroPatientRows(doc)[0] !== context.patientRow) {
+        throw new Error('Gözlem işlemi durduruldu. Seçili hastayı ve alanları kontrol et.');
+      }
+    };
+    const waitForField = (find, message) => waitUntil(() => { checkPatient(); return find(); }, message);
+    checkPatient();
+    const edit = admissionTriageActions(root, doc, anchor);
+    if (edit && !edit.saves.length && edit.edits.length === 1) edit.edits[0].click();
+    openOutpatientTab(root, 'acil bilgileri');
+    const box = await waitForField(() => observationControl(root,
+      ['gözlem', 'gözleme al', 'müşahede', 'müşahedeye al'], 'input[type="checkbox"]'),
+      'Acil Bilgileri sekmesinde Gözlem kutusu bulunamadı.');
+    checkPatient();
+    if (!box.checked) {
+      if (box.disabled) throw new Error('Gözlem kutusu etkin değil.');
+      box.click();
+    }
+    const dateInput = 'input:not([type="hidden"]):not([type="checkbox"])';
+    const fields = await waitForField(() => {
+      if (!box.isConnected || !box.checked) return null;
+      const find = names => observationControl(root, names, dateInput);
+      const entryDate = find(['gözlem giriş tarihi', 'giriş tarihi', 'başlangıç tarihi']);
+      const entryTime = find(['gözlem giriş saati', 'giriş saati', 'başlangıç saati']);
+      const exitDate = find(['gözlem çıkış tarihi', 'çıkış tarihi', 'bitiş tarihi']);
+      const exitTime = find(['gözlem çıkış saati', 'çıkış saati', 'bitiş saati']);
+      if (new Set([entryDate, entryTime, exitDate, exitTime]).size !== 4 ||
+          !entryDate?.value || !entryTime?.value || !exitDate || !exitTime ||
+          [exitDate, exitTime].some(field => field.disabled || field.readOnly)) return null;
+      return { entryDate, entryTime, exitDate, exitTime };
+    }, 'Gözlem giriş ve çıkış alanları hazır olmadı.');
+    const { entryDate, entryTime, exitDate, exitTime } = fields;
+    const end = observationEnd(entryDate.value.trim(), entryTime.value.trim());
+    for (const [field, value] of [[exitDate, exitDate.type === 'date' ? end.iso : end.date], [exitTime, end.time]]) {
+      checkPatient();
+      if (!box.checked || !field.isConnected || !shown(field) || field.disabled || field.readOnly)
+        throw new Error('Gözlem çıkış alanı değişti.');
+      if (field.value === value) continue;
+      field.focus();
+      field.value = value;
+      field.dispatchEvent(new doc.defaultView.Event('input', { bubbles: true }));
+      field.dispatchEvent(new doc.defaultView.Event('change', { bubbles: true }));
+      field.blur();
+      await waitForField(() => field.isConnected && field.value === value, 'Gözlem çıkış değeri doğrulanamadı.');
+    }
+    checkPatient();
+    if (!shown(anchor)) openOutpatientTab(root, 'muayene bilgileri');
+    await waitForField(() => shown(anchor), 'Triyaj alanı görünür değil.');
+    const yellow = text => normalize(text || '') === 'sarı';
+    if (!yellow(anchor.value)) {
+      const triggers = [...(anchor.closest('.x-form-item,.x-field')?.querySelectorAll('.x-form-trigger') || [])]
+        .filter(trigger => shown(trigger) && !trigger.closest('[disabled],[aria-disabled="true"],.x-item-disabled,.x-disabled'));
+      if (anchor.disabled || triggers.length !== 1) throw new Error('Triyaj seçim düğmesi bulunamadı.');
+      const selector = '.x-boundlist,.x-combo-list,[role="listbox"]';
+      const visibleBefore = new Set([...doc.querySelectorAll(selector)].filter(shown));
+      checkPatient();
+      triggers[0].click();
+      const option = await waitForField(() => {
+        const options = new Set();
+        for (const list of doc.querySelectorAll(selector)) {
+          if (!shown(list) || visibleBefore.has(list)) continue;
+          for (const item of list.querySelectorAll('.x-boundlist-item,.x-combo-list-item,[role="option"]')) {
+            if (shown(item) && yellow(item.textContent) && !item.closest('[aria-disabled="true"],.x-item-disabled')) options.add(item);
+          }
+        }
+        if (options.size > 1) throw new Error('Birden fazla Sarı triyaj seçeneği bulundu.');
+        return [...options][0];
+      }, 'Sarı triyaj seçeneği bulunamadı.');
+      checkPatient();
+      option.click();
+      await waitForField(() => yellow(anchor.value), 'Sarı triyaj seçimi doğrulanamadı.');
+    }
+    checkPatient();
+    openOutpatientTab(root, 'acil bilgileri');
+  };
   const runMacroBatch = async (original, selected) => {
     if (shortcutBusy || outpatientRunning || macroBatchActive || !selected.length) return;
     if (new Set(selected.map(item => item.code)).size !== selected.length ||
@@ -1863,6 +1973,7 @@
     progress.append(text, stop);
     document.body.appendChild(progress);
     let completed = 0;
+    let observationReady = false;
     try {
       for (const item of selected) {
         if (macroBatchCancel) break;
@@ -1875,14 +1986,20 @@
         if (!success) break;
         completed++;
       }
+      if (!macroBatchCancel && completed === selected.length && selected.some(item => item.code === '510120')) {
+        text.textContent = 'Gözlem ve triyaj hazırlanıyor…';
+        await prepareObservation(original);
+        observationReady = true;
+      }
     } catch (error) {
-      alert('[3.6.74] Makro: ' + error.message);
+      alert('[3.6.75] Makro: ' + error.message);
     } finally {
       shortcutBusy = false;
       macroBatchActive = false;
       stop.remove();
       text.textContent = completed + '/' + selected.length + ' makro listede doğrulandı.' +
-        (completed < selected.length ? ' Kalanlar gönderilmedi.' : '');
+        (completed < selected.length ? ' Kalanlar gönderilmedi.' : '') +
+        (observationReady ? ' Gözlem ve sarı triyaj hazır. Çıkış saatini kontrol edip kaydet.' : '');
       setTimeout(() => progress.remove(), 5000);
     }
   };
@@ -2067,7 +2184,7 @@
       macroMenu = panel;
       document.body.appendChild(panel);
     } catch (error) {
-      alert('[3.6.74] Makro: ' + error.message);
+      alert('[3.6.75] Makro: ' + error.message);
     } finally {
       macroMenuOpening = false;
     }
@@ -2766,7 +2883,7 @@
       document.body.appendChild(panel);
       numberInput.focus();
     } catch (error) {
-      alert('[3.6.74] Tanı: ' + error.message);
+      alert('[3.6.75] Tanı: ' + error.message);
     } finally {
       diagnosisMenuOpening = false;
     }
