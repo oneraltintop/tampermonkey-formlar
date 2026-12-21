@@ -1,4 +1,4 @@
-// Form Doldur uygulaması — sürüm 3.6.78
+// Form Doldur uygulaması — sürüm 3.6.79
 (() => {
   'use strict';
   if (!['http:', 'https:'].includes(location.protocol)) return;
@@ -2012,7 +2012,7 @@
         observationReady = true;
       }
     } catch (error) {
-      alert('[3.6.78] Makro: ' + error.message);
+      alert('[3.6.79] Makro: ' + error.message);
     } finally {
       shortcutBusy = false;
       macroBatchActive = false;
@@ -2204,7 +2204,7 @@
       macroMenu = panel;
       document.body.appendChild(panel);
     } catch (error) {
-      alert('[3.6.78] Makro: ' + error.message);
+      alert('[3.6.79] Makro: ' + error.message);
     } finally {
       macroMenuOpening = false;
     }
@@ -2903,7 +2903,7 @@
       document.body.appendChild(panel);
       numberInput.focus();
     } catch (error) {
-      alert('[3.6.78] Tanı: ' + error.message);
+      alert('[3.6.79] Tanı: ' + error.message);
     } finally {
       diagnosisMenuOpening = false;
     }
@@ -3035,9 +3035,10 @@
         refreshButtons.size === 0 && query.length === 1 ? query[0] : null;
       if (!refresh) throw new Error('Hasta listesinin yenileme düğmesi bulunamadı.');
       const before = rows()[0] || null;
+      const beforeText = before?.textContent;
       let sawLoading = false;
       let settledAt = 0;
-      let lastFirst;
+      let lastFirst, lastText;
       refresh.click();
       return waitUntil(() => {
         if (!shown(grid) || openDialog()) throw new Error('Poliklinik ekranı değişti. Hasta seçilmedi.');
@@ -3047,9 +3048,11 @@
           return null;
         }
         const first = rows()[0] || null;
-        if (!sawLoading && first === before) return null;
-        if (!settledAt || first !== lastFirst) {
+        const text = first?.textContent;
+        if (!sawLoading && first === before && text === beforeText) return null;
+        if (!settledAt || first !== lastFirst || text !== lastText) {
           lastFirst = first;
+          lastText = text;
           settledAt = Date.now();
           return null;
         }
@@ -3068,7 +3071,8 @@
         tab.getAttribute('aria-selected') === 'true' || tab.classList.contains('x-tab-active'));
       const detail = outpatientTabs(doc, 'muayene bilgileri').length &&
         outpatientTabs(doc, 'doktor notları').length;
-      if (!active && !detail) continue;
+      const visitForm = doc.querySelectorAll('input[name="pol.triaj"]').length === 1;
+      if (!active && !detail && !visitForm) continue;
       outpatientFound = true;
       for (const grid of doc.querySelectorAll(gridSelector)) {
         if (shown(grid) && isOutpatientPatientGrid(grid)) contexts.push({ doc, grid });
@@ -3103,7 +3107,7 @@
         selection = { doc, row: result.first, encounter: encounter.value, encounterField: encounter.field };
       }
     } catch (error) {
-      console.warn('[Form Doldur] Çift Shift: Hasta listesi işlemi durdu.');
+      alert('[3.6.79] Çift Shift: ' + error.message);
     } finally {
       shortcutBusy = false;
       outpatientListRefreshing = false;
