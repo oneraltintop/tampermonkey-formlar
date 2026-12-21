@@ -50,4 +50,26 @@ with sync_playwright() as playwright:
     assert page.locator('input[name="pol.triaj"]').input_value() == "Yeşil"
     page.evaluate(prepare)
     assert page.evaluate("triggers===0 && saves===0")
+    # HBYS-style checkbox and dates with separate, unlabeled time controls.
+    page.locator("#observation").evaluate("""panel => panel.innerHTML = `
+        <div class="x-field">
+          <span class="x-form-item-label">Müşahade Altında:</span>
+          <button role="checkbox" aria-checked="false" onclick="
+            this.setAttribute('aria-checked', 'true'); legacyDate.disabled=false; legacyTime.disabled=false">
+            İşaretle
+          </button>
+        </div>
+        <label><input type="checkbox" id="discharged">Çıkartıldı</label>
+        <table><tr><td><label for="startDate">Müşahade Giriş Tarihi:</label></td>
+          <td><input id="startDate" value="31.12.2026" readonly></td>
+          <td><input type="time" value="23:30" readonly></td></tr>
+        <tr><td><label for="legacyDate">Müşahade Çıkış Tarihi:</label></td>
+          <td><input id="legacyDate" disabled></td>
+          <td><input id="legacyTime" type="time" disabled></td></tr></table>`""")
+    page.evaluate(prepare)
+    assert page.get_by_role("checkbox", name="İşaretle").get_attribute("aria-checked") == "true"
+    assert not page.locator("#discharged").is_checked()
+    assert page.locator("#legacyDate").input_value() == "01.01.2027"
+    assert page.locator("#legacyTime").input_value() == "00:30"
+    assert page.evaluate("triggers===0 && saves===0")
     browser.close()

@@ -1,4 +1,4 @@
-// Form Doldur uygulaması — sürüm 3.6.76
+// Form Doldur uygulaması — sürüm 3.6.77
 (() => {
   'use strict';
   if (!['http:', 'https:'].includes(location.protocol)) return;
@@ -1844,21 +1844,55 @@
       throw error;
     }
   };
+  const observationLabel = text => cleanLabel(text).replace(/müşah[ae]deye/gu, 'gözleme').replace(/müşah[ae]de/gu, 'gözlem');
   const observationControl = (root, names, selector) => {
     const fields = new Set();
     const add = field => {
       if (field?.matches(selector) && root.contains(field) && shown(field)) fields.add(field);
     };
     for (const field of root.querySelectorAll(selector)) {
-      if (names.includes(cleanLabel(field.getAttribute('aria-label') || ''))) add(field);
+      if (names.includes(observationLabel(field.getAttribute('aria-label') || ''))) add(field);
     }
-    for (const label of root.querySelectorAll('label, .x-form-item-label, legend')) {
-      if (!shown(label) || !names.includes(cleanLabel(label.textContent))) continue;
-      if (label.htmlFor) add(root.ownerDocument.getElementById(label.htmlFor));
-      else (label.closest('.x-form-item,.x-field,fieldset') || label).querySelectorAll(selector).forEach(add);
+    for (const label of root.querySelectorAll('label,.x-form-item-label,.x-form-cb-label,legend,td,span')) {
+      if (!shown(label) || !names.includes(observationLabel(label.textContent))) continue;
+      const doc = root.ownerDocument;
+      const target = label.getAttribute('for');
+      if (target) {
+        const linked = doc.getElementById(target);
+        add(linked);
+        linked?.querySelectorAll(selector).forEach(add);
+        continue;
+      }
+      const container = label.closest('.x-form-item,.x-field,fieldset');
+      (container || label).querySelectorAll(selector).forEach(add);
+      const cell = label.closest('td');
+      const adjacent = container ? null : cell?.nextElementSibling || label.nextElementSibling;
+      if (adjacent && root.contains(adjacent)) {
+        add(adjacent);
+        adjacent.querySelectorAll(selector).forEach(add);
+      }
     }
     if (fields.size > 1) throw new Error('Birden fazla gözlem veya tarih/saat alanı bulundu.');
     return [...fields][0];
+  };
+  const observationTimeBesideDate = (root, date) => {
+    if (!date) return null;
+    const timeSelector = 'input[type="time"],input[placeholder="HH:mm"],.x-form-time-trigger';
+    const item = date.closest('.x-form-item,.x-field') || date;
+    const cell = date.closest('td');
+    const candidates = new Set();
+    for (const scope of [date.parentElement, item, item.nextElementSibling, cell?.nextElementSibling]) {
+      if (!scope || scope === root || !root.contains(scope)) continue;
+      const fields = [...scope.querySelectorAll(timeSelector)];
+      if (scope.matches(timeSelector)) fields.push(scope);
+      for (const element of fields) {
+        const field = element.matches('input') ? element :
+          element.closest('.x-form-item,.x-field')?.querySelector('input:not([type="hidden"])');
+        if (field && field !== date && root.contains(field) && shown(field)) candidates.add(field);
+      }
+    }
+    if (candidates.size > 1) throw new Error('Gözlem tarihi yanında birden fazla saat alanı bulundu.');
+    return [...candidates][0];
   };
   const observationEnd = (date, time) => {
     const local = /^(\d{2})\.(\d{2})\.(\d{4})$/u.exec(date);
@@ -1890,21 +1924,24 @@
     if (edit && !edit.saves.length && edit.edits.length === 1) edit.edits[0].click();
     openOutpatientTab(root, 'acil bilgileri');
     const box = await waitForField(() => observationControl(root,
-      ['gözlem', 'gözleme al', 'müşahede', 'müşahedeye al'], 'input[type="checkbox"]'),
+      ['gözlem', 'gözleme al', 'gözlem alındı', 'gözleme alındı', 'gözlem altında',
+       'gözlem durumu', 'gözlem işlemi', 'gözlem işaretle'],
+      'input[type="checkbox"],[role="checkbox"]:not(:has(input[type="checkbox"]))'),
       'Acil Bilgileri sekmesinde Gözlem kutusu bulunamadı.');
     checkPatient();
-    if (!box.checked) {
-      if (box.disabled) throw new Error('Gözlem kutusu etkin değil.');
+    const checked = () => box.matches('input') ? box.checked : box.getAttribute('aria-checked') === 'true';
+    if (!checked()) {
+      if (box.disabled || box.getAttribute('aria-disabled') === 'true') throw new Error('Gözlem kutusu etkin değil.');
       box.click();
     }
     const dateInput = 'input:not([type="hidden"]):not([type="checkbox"])';
     const fields = await waitForField(() => {
-      if (!box.isConnected || !box.checked) return null;
+      if (!box.isConnected || !checked()) return null;
       const find = names => observationControl(root, names, dateInput);
       const entryDate = find(['gözlem giriş tarihi', 'giriş tarihi', 'başlangıç tarihi']);
-      const entryTime = find(['gözlem giriş saati', 'giriş saati', 'başlangıç saati']);
+      const entryTime = find(['gözlem giriş saati', 'giriş saati', 'başlangıç saati']) || observationTimeBesideDate(root, entryDate);
       const exitDate = find(['gözlem çıkış tarihi', 'çıkış tarihi', 'bitiş tarihi']);
-      const exitTime = find(['gözlem çıkış saati', 'çıkış saati', 'bitiş saati']);
+      const exitTime = find(['gözlem çıkış saati', 'çıkış saati', 'bitiş saati']) || observationTimeBesideDate(root, exitDate);
       if (new Set([entryDate, entryTime, exitDate, exitTime]).size !== 4 ||
           !entryDate?.value || !entryTime?.value || !exitDate || !exitTime ||
           [exitDate, exitTime].some(field => field.disabled || field.readOnly)) return null;
@@ -1914,7 +1951,7 @@
     const end = observationEnd(entryDate.value.trim(), entryTime.value.trim());
     for (const [field, value] of [[exitDate, exitDate.type === 'date' ? end.iso : end.date], [exitTime, end.time]]) {
       checkPatient();
-      if (!box.checked || !field.isConnected || !shown(field) || field.disabled || field.readOnly)
+      if (!checked() || !field.isConnected || !shown(field) || field.disabled || field.readOnly)
         throw new Error('Gözlem çıkış alanı değişti.');
       if (field.value === value) continue;
       field.focus();
@@ -1964,7 +2001,7 @@
         observationReady = true;
       }
     } catch (error) {
-      alert('[3.6.76] Makro: ' + error.message);
+      alert('[3.6.77] Makro: ' + error.message);
     } finally {
       shortcutBusy = false;
       macroBatchActive = false;
@@ -2156,7 +2193,7 @@
       macroMenu = panel;
       document.body.appendChild(panel);
     } catch (error) {
-      alert('[3.6.76] Makro: ' + error.message);
+      alert('[3.6.77] Makro: ' + error.message);
     } finally {
       macroMenuOpening = false;
     }
@@ -2855,7 +2892,7 @@
       document.body.appendChild(panel);
       numberInput.focus();
     } catch (error) {
-      alert('[3.6.76] Tanı: ' + error.message);
+      alert('[3.6.77] Tanı: ' + error.message);
     } finally {
       diagnosisMenuOpening = false;
     }
