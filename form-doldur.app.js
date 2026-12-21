@@ -1,4 +1,4 @@
-// Form Doldur uygulaması — sürüm 3.6.72
+// Form Doldur uygulaması — sürüm 3.6.73
 (() => {
   'use strict';
   if (!['http:', 'https:'].includes(location.protocol)) return;
@@ -1472,7 +1472,7 @@
     box.style.top = '0px';
     box.style.left = '0px';
     box.style.transform = 'none';
-    const w = 158, h = 134, pad = 14;
+    const w = 158, h = 94, pad = 14;
     if (lastQuickLauncherOrigin.mode === 'xy') {
       const left = Math.min(window.innerWidth - w - pad, Math.max(pad, lastQuickLauncherOrigin.x - w / 2));
       const top = Math.min(window.innerHeight - h - pad, Math.max(pad, lastQuickLauncherOrigin.y - h / 2));
@@ -1483,7 +1483,6 @@
       box.style.top = Math.max(pad, Math.round((window.innerHeight - h) / 2)) + 'px';
     }
     const items = [
-      { num: '1', name: 'Kabul', arrow: '⚡', open: () => { closeQuickLauncher(); void runOutpatient(); } },
       { num: '2', name: 'Makro', arrow: '→', open: () => { closeQuickLauncher(); void toggleMacroMenu(); } },
       { num: '3', name: 'Tanı', arrow: '→', open: () => { closeQuickLauncher(); void toggleDiagnosisMenu(); } }
     ];
@@ -1505,7 +1504,7 @@
     box._nav = {
       move: d => setFocus(quickLauncherFocus + d),
       openFocused: () => items[quickLauncherFocus]?.open(),
-      openIndex: i => items[i]?.open()
+      openNumber: number => items.find(item => item.num === number)?.open()
     };
     quickLauncher = box;
     document.body.appendChild(box);
@@ -1531,21 +1530,16 @@
     if (event.key === 'ArrowDown') { event.preventDefault(); event.stopPropagation(); quickLauncher._nav.move(1); return true; }
     if (event.key === 'ArrowRight') {
       event.preventDefault(); event.stopPropagation();
-      if (quickLauncherFocus > 0) quickLauncher._nav.openFocused();
+      quickLauncher._nav.openFocused();
       return true;
     }
     if (event.key === 'Enter' || ['Enter', 'NumpadEnter'].includes(event.code) ||
         event.key === ' ' || event.code === 'Space') {
       event.preventDefault(); event.stopPropagation(); quickLauncher._nav.openFocused(); return true;
     }
-    if (event.key === '1' || ['Digit1', 'Numpad1'].includes(event.code)) {
-      event.preventDefault(); event.stopPropagation(); quickLauncher._nav.openIndex(0); return true;
-    }
-    if (event.key === '2' || ['Digit2', 'Numpad2'].includes(event.code)) {
-      event.preventDefault(); event.stopPropagation(); quickLauncher._nav.openIndex(1); return true;
-    }
-    if (event.key === '3' || ['Digit3', 'Numpad3'].includes(event.code)) {
-      event.preventDefault(); event.stopPropagation(); quickLauncher._nav.openIndex(2); return true;
+    const number = /^(?:Digit|Numpad)([23])$/.exec(event.code)?.[1] || event.key;
+    if (number === '2' || number === '3') {
+      event.preventDefault(); event.stopPropagation(); quickLauncher._nav.openNumber(number); return true;
     }
     return false;
   };
@@ -1882,7 +1876,7 @@
         completed++;
       }
     } catch (error) {
-      alert('[3.6.72] Makro: ' + error.message);
+      alert('[3.6.73] Makro: ' + error.message);
     } finally {
       shortcutBusy = false;
       macroBatchActive = false;
@@ -1907,7 +1901,7 @@
     event.preventDefault();
     event.stopPropagation();
     if (arrow) {
-      if (arrow === 'ArrowLeft') { closeMacroMenu(); returnToQuickLauncher(1); return true; }
+      if (arrow === 'ArrowLeft') { closeMacroMenu(); returnToQuickLauncher(0); return true; }
       if (arrow === 'ArrowDown') macroMenuKeys.moveFocus(1);
       else if (arrow === 'ArrowUp') macroMenuKeys.moveFocus(-1);
       else macroMenuKeys.toggleFocused();
@@ -2073,7 +2067,7 @@
       macroMenu = panel;
       document.body.appendChild(panel);
     } catch (error) {
-      alert('[3.6.72] Makro: ' + error.message);
+      alert('[3.6.73] Makro: ' + error.message);
     } finally {
       macroMenuOpening = false;
     }
@@ -2733,13 +2727,13 @@
       panel._nav = {
         move: key => {
           if (!visibleCards.length) {
-            if (key === 'ArrowLeft' && !draft) { closeDiagnosisMenu(); returnToQuickLauncher(2); return true; }
+            if (key === 'ArrowLeft' && !draft) { closeDiagnosisMenu(); returnToQuickLauncher(1); return true; }
             return false;
           }
           const singleCol = window.innerWidth <= 640;
           const rowsPerCol = singleCol ? visibleCards.length : Math.max(1, Math.ceil(visibleCards.length / 2));
           if (focusIdx < 0) {
-            if (key === 'ArrowLeft' && !draft) { closeDiagnosisMenu(); returnToQuickLauncher(2); return true; }
+            if (key === 'ArrowLeft' && !draft) { closeDiagnosisMenu(); returnToQuickLauncher(1); return true; }
             applyCardFocus(0);
             return true;
           }
@@ -2756,7 +2750,7 @@
           } else if (key === 'ArrowRight') {
             if (!singleCol && focusIdx + rowsPerCol < visibleCards.length) applyCardFocus(focusIdx + rowsPerCol);
           } else if (key === 'ArrowLeft') {
-            if ((singleCol || focusIdx < rowsPerCol) && !draft) { closeDiagnosisMenu(); returnToQuickLauncher(2); return true; }
+            if ((singleCol || focusIdx < rowsPerCol) && !draft) { closeDiagnosisMenu(); returnToQuickLauncher(1); return true; }
             if (!singleCol && focusIdx >= rowsPerCol) applyCardFocus(focusIdx - rowsPerCol);
           }
           return true;
@@ -2772,7 +2766,7 @@
       document.body.appendChild(panel);
       numberInput.focus();
     } catch (error) {
-      alert('[3.6.72] Tanı: ' + error.message);
+      alert('[3.6.73] Tanı: ' + error.message);
     } finally {
       diagnosisMenuOpening = false;
     }
@@ -2791,7 +2785,7 @@
         event.preventDefault();
         event.stopPropagation();
         closeDiagnosisMenu();
-        returnToQuickLauncher(2);
+        returnToQuickLauncher(1);
         return true;
       }
       if (inTextInput && arrow === 'ArrowRight' && !event.target.value) {
