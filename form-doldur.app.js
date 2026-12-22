@@ -1,4 +1,4 @@
-// Form Doldur uygulaması — sürüm 3.6.79
+// Form Doldur uygulaması — sürüm 3.6.80
 (() => {
   'use strict';
   if (!['http:', 'https:'].includes(location.protocol)) return;
@@ -3248,5 +3248,98 @@
   setInterval(markRegistration, 1000);
   bindDiagnostics();
   setInterval(bindDiagnostics, 1500);
+
+  window.hbysKumandaExecute = async command => {
+    try {
+      const cmd = command && command.cmd;
+      if (cmd === 'alt1') {
+        await runShortcut('Enjeksiyon');
+        return { ok: true, message: 'Enjeksiyon (Alt+1) uygulandı' };
+      }
+      if (cmd === 'alt2') {
+        await runShortcut('Pansuman');
+        return { ok: true, message: 'Pansuman (Alt+2) uygulandı' };
+      }
+      if (cmd === 'alt3') {
+        await runShortcut('Acil Servis');
+        return { ok: true, message: 'Acil Servis (Alt+3) uygulandı' };
+      }
+      if (cmd === 'alt4') {
+        await runOutpatient();
+        return { ok: true, message: 'Poliklinik (Alt+4) uygulandı' };
+      }
+      if (cmd === 'alt5') {
+        await toggleMacroMenu();
+        return { ok: true, message: 'Makro Menüsü (Alt+5) açıldı' };
+      }
+      if (cmd === 'alt6') {
+        await toggleDiagnosisMenu();
+        return { ok: true, message: 'Tanı Menüsü (Alt+6) açıldı' };
+      }
+      if (cmd === 'shift2') {
+        await refreshOutpatientPatients();
+        return { ok: true, message: 'Yenile + İlk Hasta (Çift Shift) uygulandı' };
+      }
+      if (cmd === 'ctrl2') {
+        focusIdentity();
+        return { ok: true, message: 'TC Odakla (Çift Ctrl) uygulandı' };
+      }
+      if (cmd === 'f8') {
+        startRegistration();
+        return { ok: true, message: 'Kayıt Başlat (F8) tetiklendi' };
+      }
+      if (cmd === 'macro') {
+        if (shortcutBusy || outpatientRunning || macroBatchActive) {
+          return { ok: false, message: 'PC ekranında başka işlem sürüyor.' };
+        }
+        const codes = Array.isArray(command?.payload?.codes) ? command.payload.codes : [];
+        const seen = new Set();
+        const selected = [];
+        for (const raw of codes) {
+          const code = String(raw || '').trim();
+          if (!code || seen.has(code)) continue;
+          const item = macroByCode.get(code);
+          if (item) {
+            seen.add(code);
+            selected.push(item);
+          }
+        }
+        if (!selected.length) {
+          return { ok: false, message: 'Geçerli makro bulunamadı.' };
+        }
+        await ensureMacroServiceList();
+        const context = macroContext();
+        assertMacroContext(context);
+        await runMacroBatch(context, selected);
+        return { ok: true, message: (command.label || 'Makro') + ' uygulandı' };
+      }
+      if (cmd === 'diagnosis') {
+        if (shortcutBusy || outpatientRunning || macroBatchActive) {
+          return { ok: false, message: 'PC ekranında başka işlem sürüyor.' };
+        }
+        const code = String(command?.payload?.code || '').trim().toUpperCase();
+        const item = diagnosisFavorites.find(entry => entry.code === code);
+        if (!item) {
+          return { ok: false, message: 'Tanı favori listesinde yok.' };
+        }
+        const context = diagnosisContext();
+        assertDiagnosisPatient(context);
+        openOutpatientTab(context.root, 'muayene bilgileri');
+        const rows = await waitUntil(() => {
+          assertDiagnosisPatient(context);
+          try { return diagnosisPatientRows(context.root); } catch (_) { return null; }
+        }, 'Hasta tanı tablosu açılamadı.');
+        context.diagnosisSnapshot = diagnosisSignature(rows);
+        if (rows.length > 1) {
+          return { ok: false, message: 'Hastada birden fazla tanı var; PC ekranından seç.' };
+        }
+        await applyDiagnosisReplacement(context, [item], rows.length === 1 ? 0 : -1);
+        return { ok: true, message: (command.label || code) + ' uygulandı' };
+      }
+      return { ok: false, message: 'Desteklenmeyen komut: ' + String(cmd || '') };
+    } catch (error) {
+      return { ok: false, message: String(error?.message || error) };
+    }
+  };
 
 })();
