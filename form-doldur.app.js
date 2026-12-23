@@ -1,4 +1,4 @@
-// Form Doldur uygulaması — sürüm 3.6.90
+// Form Doldur uygulaması — sürüm 3.6.91
 (() => {
   'use strict';
   if (!['http:', 'https:'].includes(location.protocol)) return;
@@ -685,19 +685,61 @@
       if (!tagged) document.title = f8Tag + document.title;
     } else if (tagged) document.title = document.title.slice(f8Tag.length);
   };
+  const registrationBlock = input => {
+    let target = input;
+    let loading = false;
+    while (target) {
+      const doc = target.ownerDocument;
+      const dialogs = doc.querySelectorAll('.x-message-box,[role="alertdialog"],[aria-modal="true"]');
+      if ([...dialogs].some(dialog => shown(dialog) && !dialog.contains(target))) {
+        return 'Hasta Kabul’de açık uyarıyı kapatıp tekrar dene.';
+      }
+      const rect = target.getBoundingClientRect();
+      loading ||= [...doc.querySelectorAll('.x-mask')].some(mask => {
+        if (!shown(mask)) return false;
+        const box = mask.getBoundingClientRect();
+        return box.left < rect.right && box.right > rect.left &&
+          box.top < rect.bottom && box.bottom > rect.top;
+      });
+      target = doc.defaultView.frameElement;
+    }
+    return loading ? 'loading' : '';
+  };
+  const registrationBlockMessage = block => block === 'loading' ?
+    'Hasta Kabul yükleniyor. Yükleme bitince tekrar dene.' : block;
+
+  const runRemoteRegistration = async action => {
+    if (shortcutBusy) return { ok: false, message: 'Hasta Kabul’de başka bir işlem sürüyor.' };
+    const fields = identityFields(true, true);
+    if (fields.size !== 1) return action();
+    const [input] = fields;
+    const deadline = Date.now() + 2500;
+    while (true) {
+      const current = identityFields(true, true);
+      if (shortcutBusy || current.size !== 1 || !current.has(input)) {
+        return { ok: false, message: 'Beklerken Hasta Kabul ekranı değişti. Tekrar dene.' };
+      }
+      const block = registrationBlock(input);
+      if (!block) return action();
+      if (block !== 'loading' || Date.now() >= deadline) {
+        return { ok: false, message: registrationBlockMessage(block) };
+      }
+      await pause(100);
+    }
+  };
+
   const startRegistration = (allowBackground = false) => {
     if (shortcutBusy) return { ok: false, message: 'Hasta Kabul’de başka bir işlem sürüyor.' };
     const foreground = document.hasFocus();
-    if (!registrationOpen()) return { ok: false, message: 'Hasta Kabul ekranını aç.' };
+    const fields = identityFields(true, true);
+    if (fields.size !== 1) return { ok: false, message: 'Tek bir Hasta Kabul ekranı açık olmalı.' };
     if (!allowBackground && !foreground) return { ok: false, message: 'Hasta Kabul ekranını bilgisayarda öne getir.' };
-    const [identityField] = identityFields(true);
+    const [identityField] = fields;
     const doc = identityField.ownerDocument;
-    const blockingLayer = '.x-message-box,[role="alertdialog"],[aria-modal="true"],.x-mask';
-    if ([...doc.querySelectorAll(blockingLayer)].some(shown)) {
-      return { ok: false, message: 'Hasta Kabul’de açık uyarıyı kapatıp tekrar dene.' };
-    }
+    const block = registrationBlock(identityField);
+    if (block) return { ok: false, message: registrationBlockMessage(block) };
     const buttons = new Set();
-    const newRegistrationLabel = /^(?:\[f7\]\s*)?yeni\s+kayıt(?:\s*(?:\[f7\]|\(f7\)|f7))?$/u;
+    const newRegistrationLabel = /^(?:(?:\[f7\]|\(f7\)|f7)\s*)?yeni\s+kayıt(?:\s*(?:\[f7\]|\(f7\)|f7))?$/u;
     for (const element of doc.querySelectorAll('.x-btn,button,[role="button"],input[type="button"]')) {
       if (!shown(element)) continue;
       const labels = [element.textContent, element.title, element.getAttribute('aria-label'),
@@ -712,11 +754,13 @@
       if (button.closest(':disabled,[disabled],[aria-disabled=true],.x-item-disabled,.x-btn-disabled')) {
         return { ok: false, message: 'Hasta Kabul’de Yeni Kayıt düğmesi şu anda pasif.' };
       }
+      const buttonBlock = registrationBlock(button);
+      if (buttonBlock) return { ok: false, message: registrationBlockMessage(buttonBlock) };
       button.click();
       return { ok: true, message: 'Yeni Kayıt düğmesine basıldı.' };
     }
 
-    const target = foreground ? doc.activeElement || doc.body : identityField;
+    const target = allowBackground ? identityField : doc.activeElement || doc.body;
     for (const type of ['keydown', 'keyup']) {
       target.dispatchEvent(new doc.defaultView.KeyboardEvent(type, {
         key: 'F7', code: 'F7', keyCode: 118, which: 118, bubbles: true, cancelable: true, view: doc.defaultView
@@ -737,11 +781,10 @@
       report('Kimlik No kutusu kilitli. Yeni Kayıt (F7) ekranında tekrar dene.');
       return;
     }
-    const blockingLayer = '.x-message-box,[role="alertdialog"],[aria-modal="true"],.x-mask';
     const { ownerDocument: doc } = input;
-    if (frameDocuments().some(({ doc: frameDoc }) =>
-      [...frameDoc.querySelectorAll(blockingLayer)].some(layer => shown(layer) && !layer.contains(input)))) {
-      report('Hasta Kabul’de açık uyarıyı kapatıp tekrar dene.');
+    const block = registrationBlock(input);
+    if (block) {
+      report(registrationBlockMessage(block));
       return;
     }
     input.scrollIntoView({ block: 'nearest', inline: 'nearest' });
@@ -757,20 +800,19 @@
     if (typeof number !== 'string' || !/^[1-9][0-9]{10}$/.test(number)) {
       throw new Error('11 haneli geçerli biçimde bir T.C. Kimlik No gerekli.');
     }
-    const hasBlockingLayer = () => frameDocuments().some(({doc}) =>
-      [...doc.querySelectorAll('.x-message-box,[role=alertdialog],[aria-modal="true"],.x-mask')].some(shown));
-    if (shortcutBusy || !registrationOpen() || hasBlockingLayer()) {
-      throw new Error('Hasta Kabul ekranını aç ve varsa uyarıları kapat.');
-    }
-    const fields = identityFields();
+    if (shortcutBusy) throw new Error('Hasta Kabul’de başka bir işlem sürüyor.');
+    const fields = identityFields(true, true);
     if (fields.size !== 1) throw new Error('Düzenlenebilir Kimlik No kutusu bulunamadı.');
     const [input] = fields;
+    const block = registrationBlock(input);
+    if (block) throw new Error(registrationBlockMessage(block));
+    if (input.disabled || input.readOnly) throw new Error('Kimlik No kutusu kilitli. Yeni Kayıt (F7) ekranında tekrar dene.');
     if (input.value.trim()) throw new Error('Kimlik No kutusu dolu. Önce bilgisayarda kutuyu temizle.');
     const doc = input.ownerDocument;
     const foreground = document.hasFocus();
     if (foreground) input.focus();
     const inputReady = () => shown(input) && !input.disabled && !input.readOnly &&
-      (!foreground || doc.activeElement === input) && !hasBlockingLayer();
+      (!foreground || doc.activeElement === input) && !registrationBlock(input);
     if (!inputReady() || input.value.trim()) {
       throw new Error('Kimlik No kutusu kullanılamıyor veya değişti.');
     }
@@ -3371,15 +3413,18 @@
         return { ok: true, message: 'Yenile + İlk Hasta (Çift Shift) uygulandı' };
       }
       if (cmd === 'ctrl2') {
-        const message = focusIdentity(report);
-        return message === false ? busy : { ok: true, message };
+        return await runRemoteRegistration(() => {
+          const message = focusIdentity(report);
+          return message === false ? busy : { ok: true, message };
+        });
       }
       if (cmd === 'tc_fill') {
-        fillIdentityNumber(command.payload?.identityNumber);
-        return { ok: true, message: 'Kimlik No yazıldı ve Enter gönderildi.' };
+        return await runRemoteRegistration(() => {
+          fillIdentityNumber(command.payload?.identityNumber);
+          return { ok: true, message: 'Kimlik No yazıldı ve Enter gönderildi.' };
+        });
       }
-      if (cmd === 'f7') return startRegistration(true);
-      if (cmd === 'f8') return startRegistration(true);
+      if (cmd === 'f7' || cmd === 'f8') return await runRemoteRegistration(() => startRegistration(true));
       if (cmd === 'macro') {
         if (shortcutBusy || outpatientRunning || macroBatchActive) {
           return { ok: false, message: 'PC ekranında başka işlem sürüyor.' };
