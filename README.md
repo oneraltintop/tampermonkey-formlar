@@ -2,6 +2,14 @@
 
 Form doldurma denemeleri için kişisel Tampermonkey betiği.
 
+## HBYS Kumanda kurulumu
+
+1. [Form Doldur yükleyicisini GitHub’dan güncelle](https://raw.githubusercontent.com/oneraltintop/tampermonkey-formlar/main/form-doldur.user.js).
+2. Fonet sekmesini yenile ve Tampermonkey menüsünde **HBYS Kumanda profilini eşleştir** seçeneğini aç.
+3. Bu Chrome profiline ait eşleştirme kodunu yapıştır ve Fonet sekmesini yeniden yenile.
+
+Eşleştirme yalnızca ilgili Chrome profilinde saklanır. Form Doldur uygulaması Fonet yenilendiğinde GitHub’dan yüklenir. Yükleyici güncellemeleri de Tampermonkey’nin GitHub güncelleme adresinden alınır.
+
 ## Kurulum ve 3.3.0'a geçiş
 
 1. Tarayıcıda Tampermonkey yüklü olsun.

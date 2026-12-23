@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Form Doldur
 // @namespace    local.atv.form
-// @version      3.4.9
+// @version      3.5.0
 // @description  Hasta kayıt ekranında pencere kapatma kodunu GitHub'dan yükler.
 // @match        *://hbys.aydinism.gov.tr/hbys-web/desktop/desktop.html*
 // @updateURL    https://raw.githubusercontent.com/oneraltintop/tampermonkey-formlar/main/form-doldur.user.js
@@ -12,6 +12,7 @@
 // @grant        GM_setValue
 // @grant        GM_registerMenuCommand
 // @connect      api.github.com
+// @connect      hbys-kumanda-production.up.railway.app
 // @noframes
 // ==/UserScript==
 
@@ -61,9 +62,102 @@
     alert('Nöbetçi doktor: ' + name + '. Alt+1, Alt+2 ve Alt+3 bu doktoru kullanacak. Sayfayı yenilemene gerek yok.');
   });
 
+  const pairingSetting = 'form-doldur:kumanda-profile';
+  function readPairing(code) {
+    if (typeof code !== 'string') return null;
+    const match = /^(P|H)\.([A-Za-z0-9_-]{43})(?:\.([A-Za-z0-9_-]{43}))?$/.exec(code.trim());
+    if (!match || (match[1] === 'H') !== Boolean(match[3])) return null;
+    return { receiver: match[1] === 'H' ? 'registration' : 'outpatient', token: match[2], identityKey: match[3] };
+  }
+
+  GM_registerMenuCommand('HBYS Kumanda profilini eşleştir', () => {
+    const code = prompt('Bu Chrome profiline ait HBYS Kumanda eşleştirme kodunu yapıştır.');
+    if (code === null) return;
+    const pairing = readPairing(code);
+    if (!pairing) {
+      alert('Eşleştirme kodu geçersiz. Önceki ayar korundu.');
+      return;
+    }
+    GM_setValue(pairingSetting, code.trim());
+    const label = pairing.receiver === 'registration' ? 'Hasta Kabul' : 'Poliklinik';
+    alert(label + ' eşleştirildi. Fonet sekmesini yenile.');
+  });
+
   if (!enabled) return;
   if (document.getElementById('a101-form-doldur') ||
       document.getElementById('a101-form-loader')) return;
+
+  const pairing = readPairing(GM_getValue(pairingSetting, ''));
+
+  function kumandaRequest(method, path, body) {
+    return new Promise((resolve, reject) => {
+      GM_xmlhttpRequest({
+        method,
+        url: 'https://hbys-kumanda-production.up.railway.app' + path,
+        headers: { 'Content-Type': 'application/json', 'X-Kumanda-Token': pairing.token },
+        data: body === undefined ? undefined : JSON.stringify(body),
+        timeout: 20000,
+        anonymous: true,
+        redirect: 'error',
+        onload: response => {
+          if (response.status !== 200) {
+            reject(new Error('HTTP ' + response.status));
+            return;
+          }
+          try {
+            resolve(JSON.parse(response.responseText));
+          } catch (error) {
+            reject(error);
+          }
+        },
+        onerror: reject,
+        ontimeout: reject,
+        onabort: reject
+      });
+    });
+  }
+
+  async function executeIdentity(execute, payload) {
+    const decode = value => Uint8Array.from(atob(value.replace(/-/g, '+').replace(/_/g, '/') + '='.repeat((4 - value.length % 4) % 4)), char => char.charCodeAt(0));
+    let number;
+    try {
+      const key = await crypto.subtle.importKey('raw', decode(pairing.identityKey), 'AES-GCM', false, ['decrypt']);
+      const clear = await crypto.subtle.decrypt({
+        name: 'AES-GCM', iv: decode(payload.nonce),
+        additionalData: new TextEncoder().encode('hbys-kumanda:registration:tc-fill:v1'),
+      }, key, decode(payload.ciphertext));
+      number = new TextDecoder().decode(clear);
+    } catch {
+      return { ok: false, message: 'Kimlik No doğrulanamadı. Eşleştirme QR kodunu yeniden okut.' };
+    }
+    return execute({ cmd: 'tc_fill', payload: { identityNumber: number } });
+  }
+
+  async function runKumanda(execute) {
+    const { receiver, identityKey } = pairing;
+    const identity = identityKey && execute.supportsIdentityFill && globalThis.crypto?.subtle;
+    const pollPath = '/api/poll?wait=10&receiver=' + receiver + (identity ? '&identity=1' : '');
+    while (true) {
+      try {
+        const { command } = await kumandaRequest('GET', pollPath);
+        if (!command) continue;
+        let result;
+        try {
+          result = command.cmd === 'tc_fill' ? await executeIdentity(execute, command.payload) : await execute(command);
+        } catch (error) {
+          result = { ok: false, message: error?.message || 'Komut çalıştırılamadı.' };
+        }
+        await kumandaRequest('POST', '/api/complete', {
+          id: command.id,
+          receiver,
+          ok: Boolean(result?.ok),
+          message: result?.message || 'Komut sonucu alınamadı.'
+        });
+      } catch {
+        await new Promise(resolve => setTimeout(resolve, 1500));
+      }
+    }
+  }
 
   const status = document.createElement('button');
   status.id = 'a101-form-loader';
@@ -125,16 +219,19 @@
           const version = typeof source === 'string' &&
             source.match(/^\/\/ Form Doldur uygulaması — sürüm ([0-9.]+)\r?\n/);
           if (!version) throw new Error('GitHub beklenen uygulama kodunu döndürmedi.');
-          new Function('formDoldurSettings', source + '\n//# sourceURL=form-doldur.app.js')(doctorSettings);
+          const execute = new Function('formDoldurSettings',
+            source + '\nreturn window.hbysKumandaExecute;\n//# sourceURL=form-doldur.app.js'
+          )(doctorSettings);
           const button = document.getElementById('a101-form-doldur');
           if (!button) {
             fail('Bu sayfa için uygulama koduna henüz form desteği eklenmedi.',
               'Bu sayfa için form henüz hazırlanmadı');
             return;
           }
-          button.title = 'Yükleyici 3.4.9 · Uygulama ' + version[1] +
+          button.title = 'Yükleyici 3.5.0 · Uygulama ' + version[1] +
             ' · ' + ((Date.now() - start) / 1000).toFixed(1) + ' sn';
           status.remove();
+          if (pairing && typeof execute === 'function') void runKumanda(execute);
         } catch (error) {
           fail(error.message);
         }
