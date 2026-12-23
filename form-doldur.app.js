@@ -1,4 +1,4 @@
-// Form Doldur uygulaması — sürüm 3.6.89
+// Form Doldur uygulaması — sürüm 3.6.90
 (() => {
   'use strict';
   if (!['http:', 'https:'].includes(location.protocol)) return;
@@ -636,20 +636,36 @@
 
 
 
-  const identityFields = (includeLocked = false) => {
+  const isIdentityLabel = text =>
+    /^(?:tc)?kimlik(?:no|numarası|numarasi)$/u.test(cleanLabel(text || '').replace(/[.\s]/g, ''));
+
+  const identityFields = (includeLocked = false, forFocus = false) => {
     const matches = new Set();
     for (const { doc } of frameDocuments()) {
       // Yalnızca hasta kayıt alanlarını içeren belgeyi tara.
       if (!doc.querySelector('input[name="birim"]') ||
           !doc.querySelector('input[name="personel"]')) continue;
+      if (forFocus && [...doc.querySelectorAll('input[name="pol.triaj"]')].some(shown)) continue;
+      const isUsable = input => input && (!forFocus || input.matches('input:not([type="hidden"])')) && shown(input) &&
+        (includeLocked || (!input.disabled && !input.readOnly));
       for (const label of doc.querySelectorAll('label, .x-form-item-label')) {
         const text = cleanLabel(label.textContent || '').replace(/[.]/g, '');
-        if (!['kimlik no', 'tc kimlik no', 'kimlik numarası'].includes(text)) continue;
+        if (forFocus ? !isIdentityLabel(text) : !['kimlik no', 'tc kimlik no', 'kimlik numarası'].includes(text)) continue;
         if (!shown(label)) continue;
         const linked = label.getAttribute('for');
-        const input = linked ? doc.getElementById(linked) :
-          label.closest('.x-form-item, .x-field')?.querySelector('input:not([type="hidden"])');
-        if (input && shown(input) && (includeLocked || (!input.disabled && !input.readOnly))) matches.add(input);
+        const nearby = () => label.closest('.x-form-item, .x-field')?.querySelector('input:not([type="hidden"])');
+        const input = linked ? doc.getElementById(linked) || (forFocus ? nearby() : null) :
+          (forFocus ? label.control : null) || nearby();
+        if (isUsable(input)) matches.add(input);
+      }
+      if (forFocus) {
+        for (const input of doc.querySelectorAll('input[aria-label], input[aria-labelledby]')) {
+          const references = (input.getAttribute('aria-labelledby') || '').trim().split(/\s+/);
+          const label = references.map(id => doc.getElementById(id)?.textContent || '').join(' ');
+          if (isUsable(input) && (isIdentityLabel(label) || isIdentityLabel(input.getAttribute('aria-label')))) {
+            matches.add(input);
+          }
+        }
       }
     }
     return matches;
@@ -710,17 +726,32 @@
   };
   const focusIdentity = (report = reportLocalError) => {
     if (shortcutBusy) return false;
-    const matches = identityFields();
+    const matches = identityFields(true, true);
     if (matches.size !== 1) {
-      report('Kimlik No alanı tek ve kullanılabilir olarak bulunamadı. İşlem yapılmadı.');
+      report(matches.size ? 'Birden fazla Kimlik No alanı açık. Fazla Hasta Kabul formunu kapat.' :
+        'Kimlik No kutusu bulunamadı. Hasta Kabul ekranını aç.');
       return;
     }
-    const input = [...matches][0];
-    input.scrollIntoView({ block: 'nearest', inline: 'nearest' });
-    input.focus();
-    if (input.ownerDocument.activeElement !== input) {
-      report('Kimlik No alanı odaklanamadı. Hasta Kabul penceresini öne getir.');
+    const [input] = matches;
+    if (input.disabled || input.readOnly) {
+      report('Kimlik No kutusu kilitli. Yeni Kayıt (F7) ekranında tekrar dene.');
+      return;
     }
+    const blockingLayer = '.x-message-box,[role="alertdialog"],[aria-modal="true"],.x-mask';
+    const { ownerDocument: doc } = input;
+    if (frameDocuments().some(({ doc: frameDoc }) =>
+      [...frameDoc.querySelectorAll(blockingLayer)].some(layer => shown(layer) && !layer.contains(input)))) {
+      report('Hasta Kabul’de açık uyarıyı kapatıp tekrar dene.');
+      return;
+    }
+    input.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+    input.focus({ preventScroll: true });
+    if (doc.activeElement !== input) {
+      report('Kimlik No alanı odaklanamadı. Hasta Kabul penceresini öne getirip tekrar dene.');
+      return;
+    }
+    return document.hasFocus() ? 'İmleç Kimlik No kutusunda.' :
+      'Kimlik No kutusu seçildi. Klavyeden yazmak için Hasta Kabul penceresini öne getir.';
   };
   const fillIdentityNumber = number => {
     if (typeof number !== 'string' || !/^[1-9][0-9]{10}$/.test(number)) {
@@ -3340,8 +3371,8 @@
         return { ok: true, message: 'Yenile + İlk Hasta (Çift Shift) uygulandı' };
       }
       if (cmd === 'ctrl2') {
-        if (focusIdentity(report) === false) return busy;
-        return { ok: true, message: 'TC Odakla (Çift Ctrl) uygulandı' };
+        const message = focusIdentity(report);
+        return message === false ? busy : { ok: true, message };
       }
       if (cmd === 'tc_fill') {
         fillIdentityNumber(command.payload?.identityNumber);
