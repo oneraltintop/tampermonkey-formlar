@@ -1,4 +1,4 @@
-// Form Doldur uygulaması — sürüm 3.6.81
+// Form Doldur uygulaması — sürüm 3.6.82
 (() => {
   'use strict';
   if (!['http:', 'https:'].includes(location.protocol)) return;
@@ -716,9 +716,23 @@
     if (fields.size !== 1) throw new Error('Düzenlenebilir Kimlik No kutusu bulunamadı.');
     const [input] = fields;
     if (input.value.trim()) throw new Error('Kimlik No kutusu dolu. Önce bilgisayarda kutuyu temizle.');
-    // Yalnızca alanın değerini yaz. HBYS olaylarını veya sorgu tuşlarını tetikleme.
+    const doc = input.ownerDocument;
+    input.focus();
+    if (!input.isConnected || doc.activeElement !== input || input.disabled || input.readOnly || input.value.trim()) {
+      throw new Error('Kimlik No kutusu odağa alınamadı veya değişti.');
+    }
     input.value = number;
     if (input.value !== number) throw new Error('Kimlik No kutusu değeri kabul etmedi.');
+
+    const enter = type => new doc.defaultView.KeyboardEvent(type, {
+      key: 'Enter', code: 'Enter', keyCode: 13, which: 13, charCode: type === 'keypress' ? 13 : 0,
+      bubbles: true, cancelable: true, view: doc.defaultView
+    });
+    const inputStillActive = () => input.isConnected && doc.activeElement === input && input.value === number;
+    if (input.dispatchEvent(enter('keydown')) && inputStillActive()) {
+      input.dispatchEvent(enter('keypress'));
+    }
+    if (inputStillActive()) input.dispatchEvent(enter('keyup'));
   };
   const createModifierTapHandler = (modifier, onDouble, interval = 500) => {
     let down = false;
@@ -3302,7 +3316,7 @@
       }
       if (cmd === 'tc_fill') {
         fillIdentityNumber(command.payload?.identityNumber);
-        return { ok: true, message: 'Kimlik No kutuya yazıldı.' };
+        return { ok: true, message: 'Kimlik No yazıldı ve Enter gönderildi.' };
       }
       if (cmd === 'f8') {
         startRegistration();
