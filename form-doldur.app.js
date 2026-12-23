@@ -1,4 +1,4 @@
-// Form Doldur uygulaması — sürüm 3.6.88
+// Form Doldur uygulaması — sürüm 3.6.89
 (() => {
   'use strict';
   if (!['http:', 'https:'].includes(location.protocol)) return;
@@ -556,7 +556,7 @@
   const reportLocalError = message => alert(message);
   const reportRemoteError = message => { throw new Error(message); };
   const runShortcut = async (unit = 'Enjeksiyon', report = reportLocalError) => {
-    if (shortcutBusy) return;
+    if (shortcutBusy) return false;
     if (!['Enjeksiyon', 'Pansuman', 'Acil Servis'].includes(unit)) return;
     let shortcutSteps;
     try {
@@ -709,7 +709,7 @@
     return { ok: true, message: 'F7 gönderildi. Yeni Kayıt ekranını bilgisayarda kontrol et.' };
   };
   const focusIdentity = (report = reportLocalError) => {
-    if (shortcutBusy) return;
+    if (shortcutBusy) return false;
     const matches = identityFields();
     if (matches.size !== 1) {
       report('Kimlik No alanı tek ve kullanılabilir olarak bulunamadı. İşlem yapılmadı.');
@@ -718,6 +718,9 @@
     const input = [...matches][0];
     input.scrollIntoView({ block: 'nearest', inline: 'nearest' });
     input.focus();
+    if (input.ownerDocument.activeElement !== input) {
+      report('Kimlik No alanı odaklanamadı. Hasta Kabul penceresini öne getir.');
+    }
   };
   const fillIdentityNumber = number => {
     if (typeof number !== 'string' || !/^[1-9][0-9]{10}$/.test(number)) {
@@ -972,7 +975,7 @@
   };
   let outpatientRunning = false;
   const runOutpatient = async (selection = null, report = reportLocalError) => {
-    if (outpatientRunning || shortcutBusy) return;
+    if (outpatientRunning || shortcutBusy) return false;
     outpatientRunning = true;
     // Hasta kayıt kısayolları bu akışla aynı anda çalışmasın.
     shortcutBusy = true;
@@ -2114,7 +2117,7 @@
   let macroMenuOpening = false;
   const toggleMacroMenu = async (report = reportLocalError) => {
     if (macroMenu) { closeMacroMenu(); return; }
-    if (shortcutBusy || outpatientRunning || macroMenuOpening || diagnosisMenuOpening) return;
+    if (shortcutBusy || outpatientRunning || macroMenuOpening || diagnosisMenuOpening) return false;
     closeDiagnosisMenu();
     macroMenuOpening = true;
     try {
@@ -2617,7 +2620,7 @@
   };
   const toggleDiagnosisMenu = async (report = reportLocalError) => {
     if (diagnosisMenu) { closeDiagnosisMenu(); return; }
-    if (shortcutBusy || outpatientRunning || macroBatchActive || macroMenuOpening || diagnosisMenuOpening) return;
+    if (shortcutBusy || outpatientRunning || macroBatchActive || macroMenuOpening || diagnosisMenuOpening) return false;
     diagnosisMenuOpening = true;
     try {
       if (document.getElementById('form-teknik-panel')) throw new Error('Önce teknik raporu kapat.');
@@ -3113,7 +3116,7 @@
   const refreshOutpatientPatients = async (report = reportLocalError) => {
     if (outpatientListRefreshing || shortcutBusy || outpatientRunning || macroBatchActive ||
         macroMenu || diagnosisMenu || macroMenuOpening || diagnosisMenuOpening ||
-        document.getElementById('form-teknik-panel')) return;
+        document.getElementById('form-teknik-panel')) return false;
     const gridSelector = '.x-grid, .x-grid-panel';
     const contexts = [];
     let outpatientFound = false;
@@ -3129,7 +3132,10 @@
         if (shown(grid) && isOutpatientPatientGrid(grid)) contexts.push({ doc, grid });
       }
     }
-    if (!outpatientFound) return;
+    if (!outpatientFound) {
+      if (report !== reportLocalError) report('Poliklinik ekranını aç.');
+      return;
+    }
     outpatientListRefreshing = true;
     shortcutBusy = true;
     let selection = null;
@@ -3302,38 +3308,39 @@
 
   window.hbysKumandaExecute = async command => {
     const report = reportRemoteError;
+    const busy = { ok: false, message: 'PC ekranı meşgul. Açık menüyü veya işlemi kontrol et.' };
     try {
       const cmd = command && command.cmd;
       if (cmd === 'alt1') {
-        await runShortcut('Enjeksiyon', report);
+        if (await runShortcut('Enjeksiyon', report) === false) return busy;
         return { ok: true, message: 'Enjeksiyon (Alt+1) uygulandı' };
       }
       if (cmd === 'alt2') {
-        await runShortcut('Pansuman', report);
+        if (await runShortcut('Pansuman', report) === false) return busy;
         return { ok: true, message: 'Pansuman (Alt+2) uygulandı' };
       }
       if (cmd === 'alt3') {
-        await runShortcut('Acil Servis', report);
+        if (await runShortcut('Acil Servis', report) === false) return busy;
         return { ok: true, message: 'Acil Servis (Alt+3) uygulandı' };
       }
       if (cmd === 'alt4') {
-        await runOutpatient(null, report);
+        if (await runOutpatient(null, report) === false) return busy;
         return { ok: true, message: 'Poliklinik (Alt+4) uygulandı' };
       }
       if (cmd === 'alt5') {
-        await toggleMacroMenu(report);
-        return { ok: true, message: 'Makro Menüsü (Alt+5) açıldı' };
+        if (await toggleMacroMenu(report) === false) return busy;
+        return { ok: true, message: macroMenu ? 'Makro Menüsü (Alt+5) açıldı' : 'Makro Menüsü (Alt+5) kapatıldı' };
       }
       if (cmd === 'alt6') {
-        await toggleDiagnosisMenu(report);
-        return { ok: true, message: 'Tanı Menüsü (Alt+6) açıldı' };
+        if (await toggleDiagnosisMenu(report) === false) return busy;
+        return { ok: true, message: diagnosisMenu ? 'Tanı Menüsü (Alt+6) açıldı' : 'Tanı Menüsü (Alt+6) kapatıldı' };
       }
       if (cmd === 'shift2') {
-        await refreshOutpatientPatients(report);
+        if (await refreshOutpatientPatients(report) === false) return busy;
         return { ok: true, message: 'Yenile + İlk Hasta (Çift Shift) uygulandı' };
       }
       if (cmd === 'ctrl2') {
-        focusIdentity(report);
+        if (focusIdentity(report) === false) return busy;
         return { ok: true, message: 'TC Odakla (Çift Ctrl) uygulandı' };
       }
       if (cmd === 'tc_fill') {
