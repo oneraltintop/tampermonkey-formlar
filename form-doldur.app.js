@@ -1,4 +1,4 @@
-// Form Doldur uygulaması — sürüm 3.6.85
+// Form Doldur uygulaması — sürüm 3.6.86
 (() => {
   'use strict';
   if (!['http:', 'https:'].includes(location.protocol)) return;
@@ -553,14 +553,16 @@
     return ['birim', 'personel', 'acilGelisSekli', 'triaj']
       .map(name => steps.find(step => step.name === name));
   };
-  const runShortcut = async (unit = 'Enjeksiyon') => {
+  const reportLocalError = message => alert(message);
+  const reportRemoteError = message => { throw new Error(message); };
+  const runShortcut = async (unit = 'Enjeksiyon', report = reportLocalError) => {
     if (shortcutBusy) return;
     if (!['Enjeksiyon', 'Pansuman', 'Acil Servis'].includes(unit)) return;
     let shortcutSteps;
     try {
       shortcutSteps = registrationStepsForUnit(unit);
     } catch (error) {
-      alert('Nöbetçi doktor ayarı: ' + error.message);
+      report('Nöbetçi doktor ayarı: ' + error.message);
       return;
     }
     const shortcutName = unit === 'Acil Servis' ? 'Alt+3' : unit === 'Pansuman' ? 'Alt+2' : 'Alt+1';
@@ -623,7 +625,7 @@
       saves[0].click();
       // Kaydet sonucunu HBYS gösterir; ek bilgi penceresi açma.
     } catch (error) {
-      alert('[3.6.71] ' + (saveClicked ? 'Kaydet işleminin sonucunu ekrandan kontrol et. ' : shortcutName + ' durdu: ') +
+      report('[3.6.71] ' + (saveClicked ? 'Kaydet işleminin sonucunu ekrandan kontrol et. ' : shortcutName + ' durdu: ') +
         error.message);
     } finally {
       activeFields = null;
@@ -667,12 +669,13 @@
       if (!tagged) document.title = f8Tag + document.title;
     } else if (tagged) document.title = document.title.slice(f8Tag.length);
   };
-  const startRegistration = () => {
+  const startRegistration = (allowBackground = false) => {
     if (shortcutBusy) return { ok: false, message: 'Hasta Kabul’de başka bir işlem sürüyor.' };
-    if (!registrationOpen() || !document.hasFocus()) {
-      return { ok: false, message: 'Hasta Kabul ekranını bilgisayarda öne getir.' };
-    }
-    const doc = [...identityFields(true)][0].ownerDocument;
+    const foreground = document.hasFocus();
+    if (!registrationOpen()) return { ok: false, message: 'Hasta Kabul ekranını aç.' };
+    if (!allowBackground && !foreground) return { ok: false, message: 'Hasta Kabul ekranını bilgisayarda öne getir.' };
+    const [identityField] = identityFields(true);
+    const doc = identityField.ownerDocument;
     const blockingLayer = '.x-message-box,[role="alertdialog"],[aria-modal="true"],.x-mask';
     if ([...doc.querySelectorAll(blockingLayer)].some(shown)) {
       return { ok: false, message: 'Hasta Kabul’de açık uyarıyı kapatıp tekrar dene.' };
@@ -697,7 +700,7 @@
       return { ok: true, message: 'Yeni Kayıt düğmesine basıldı.' };
     }
 
-    const target = doc.activeElement || doc.body;
+    const target = foreground ? doc.activeElement || doc.body : identityField;
     for (const type of ['keydown', 'keyup']) {
       target.dispatchEvent(new doc.defaultView.KeyboardEvent(type, {
         key: 'F7', code: 'F7', keyCode: 118, which: 118, bubbles: true, cancelable: true, view: doc.defaultView
@@ -705,11 +708,11 @@
     }
     return { ok: true, message: 'F7 gönderildi. Yeni Kayıt ekranını bilgisayarda kontrol et.' };
   };
-  const focusIdentity = () => {
+  const focusIdentity = (report = reportLocalError) => {
     if (shortcutBusy) return;
     const matches = identityFields();
     if (matches.size !== 1) {
-      alert('Kimlik No alanı tek ve kullanılabilir olarak bulunamadı. İşlem yapılmadı.');
+      report('Kimlik No alanı tek ve kullanılabilir olarak bulunamadı. İşlem yapılmadı.');
       return;
     }
     const input = [...matches][0];
@@ -968,7 +971,7 @@
     return field;
   };
   let outpatientRunning = false;
-  const runOutpatient = async (selection = null) => {
+  const runOutpatient = async (selection = null, report = reportLocalError) => {
     if (outpatientRunning || shortcutBusy) return;
     outpatientRunning = true;
     // Hasta kayıt kısayolları bu akışla aynı anda çalışmasın.
@@ -1122,7 +1125,7 @@
       }
       uniqueAction(root, 'kaydet').click();
     } catch (error) {
-      if (!selection) alert("[3.6.71] Poliklinik: " + error.message);
+      if (!selection || report !== reportLocalError) report('[3.6.71] Poliklinik: ' + error.message);
       else console.warn('[Form Doldur] Çift Shift: Poliklinik işlemi durdu.');
     } finally {
       release();
@@ -1728,11 +1731,13 @@
         buttons: type === 'mousedown' ? 1 : 0
       }));
     }
-    field.focus();
-    await waitUntil(() => {
-      assertMacroContext(context);
-      return doc.activeElement === field;
-    }, 'Makro Kodu alanına odaklanılamadı. Kod yazılmadı.');
+    if (doc.hasFocus()) {
+      field.focus();
+      await waitUntil(() => {
+        assertMacroContext(context);
+        return !doc.hasFocus() || doc.activeElement === field;
+      }, 'Makro Kodu alanına odaklanılamadı. Kod yazılmadı.');
+    }
     const setter = Object.getOwnPropertyDescriptor(doc.defaultView.HTMLInputElement.prototype, 'value').set;
     let typed = '';
     for (const digit of code) {
@@ -1792,7 +1797,7 @@
     }
     return null;
   };
-  const enterMacro = async (context, item, fromBatch = false) => {
+  const enterMacro = async (context, item, fromBatch = false, report = reportLocalError) => {
     if (shortcutBusy && !fromBatch) return false;
     shortcutBusy = true;
     let sent = false;
@@ -1825,7 +1830,7 @@
       }, 'Kod bir kez gönderildi; listede eklenmesi doğrulanamadı. Tekrar seçmeden önce Hizmet Listesi’ni kontrol et.');
       return true;
     } catch (error) {
-      alert('[3.6.71] Makro: ' + error.message +
+      report('[3.6.71] Makro: ' + error.message +
         (sent ? ' Kod otomatik yeniden gönderilmedi.' : ' Kod gönderilmedi.'));
       return false;
     } finally {
@@ -2020,7 +2025,7 @@
     }
     checkPatient();
   };
-  const runMacroBatch = async (original, selected) => {
+  const runMacroBatch = async (original, selected, report = reportLocalError) => {
     if (shortcutBusy || outpatientRunning || macroBatchActive || !selected.length) return;
     if (new Set(selected.map(item => item.code)).size !== selected.length ||
         selected.some(item => !macroItems.some(allowed => allowed.code === item.code && allowed.label === item.label))) return;
@@ -2048,7 +2053,7 @@
         const context = await waitMacroReady(original);
         assertMacroContext(context);
         if (macroBatchCancel) break;
-        const success = await enterMacro(context, item, true);
+        const success = await enterMacro(context, item, true, report);
         if (!success) break;
         completed++;
       }
@@ -2058,7 +2063,7 @@
         observationReady = true;
       }
     } catch (error) {
-      alert('[3.6.79] Makro: ' + error.message);
+      report('[3.6.79] Makro: ' + error.message);
     } finally {
       shortcutBusy = false;
       macroBatchActive = false;
@@ -2107,7 +2112,7 @@
   };
 
   let macroMenuOpening = false;
-  const toggleMacroMenu = async () => {
+  const toggleMacroMenu = async (report = reportLocalError) => {
     if (macroMenu) { closeMacroMenu(); return; }
     if (shortcutBusy || outpatientRunning || macroMenuOpening || diagnosisMenuOpening) return;
     closeDiagnosisMenu();
@@ -2250,7 +2255,7 @@
       macroMenu = panel;
       document.body.appendChild(panel);
     } catch (error) {
-      alert('[3.6.79] Makro: ' + error.message);
+      report('[3.6.79] Makro: ' + error.message);
     } finally {
       macroMenuOpening = false;
     }
@@ -2540,7 +2545,7 @@
     }
     return diagnosisCodeCounts(expected);
   };
-  const applyDiagnosisReplacement = async (context, targets, oldIndex) => {
+  const applyDiagnosisReplacement = async (context, targets, oldIndex, report = reportLocalError) => {
     if (shortcutBusy || outpatientRunning || macroBatchActive) return;
     if (!Array.isArray(targets) || !targets.length ||
         new Set(targets.map(item => item.code)).size !== targets.length ||
@@ -2604,13 +2609,13 @@
       verify();
       save.click();
     } catch (error) {
-      alert('[3.6.71] Tanı: ' + error.message + (mutationStarted ?
+      report('[3.6.71] Tanı: ' + error.message + (mutationStarted ?
         ' Tanı listesinde kısmi değişiklik olabilir; yeniden denemeden önce kontrol et.' : ''));
     } finally {
       shortcutBusy = false;
     }
   };
-  const toggleDiagnosisMenu = async () => {
+  const toggleDiagnosisMenu = async (report = reportLocalError) => {
     if (diagnosisMenu) { closeDiagnosisMenu(); return; }
     if (shortcutBusy || outpatientRunning || macroBatchActive || macroMenuOpening || diagnosisMenuOpening) return;
     diagnosisMenuOpening = true;
@@ -2949,7 +2954,7 @@
       document.body.appendChild(panel);
       numberInput.focus();
     } catch (error) {
-      alert('[3.6.79] Tanı: ' + error.message);
+      report('[3.6.79] Tanı: ' + error.message);
     } finally {
       diagnosisMenuOpening = false;
     }
@@ -3105,7 +3110,7 @@
         return Date.now() - settledAt >= 300 ? { first } : null;
       }, 'Hasta listesinin yenilendiği doğrulanamadı. Hasta seçilmedi.');
   }
-  const refreshOutpatientPatients = async () => {
+  const refreshOutpatientPatients = async (report = reportLocalError) => {
     if (outpatientListRefreshing || shortcutBusy || outpatientRunning || macroBatchActive ||
         macroMenu || diagnosisMenu || macroMenuOpening || diagnosisMenuOpening ||
         document.getElementById('form-teknik-panel')) return;
@@ -3153,12 +3158,12 @@
         selection = { doc, row: result.first, encounter: encounter.value, encounterField: encounter.field };
       }
     } catch (error) {
-      alert('[3.6.79] Çift Shift: ' + error.message);
+      report('[3.6.79] Çift Shift: ' + error.message);
     } finally {
       shortcutBusy = false;
       outpatientListRefreshing = false;
     }
-    if (selection) await runOutpatient(selection);
+    if (selection) await runOutpatient(selection, report);
   };
   const pressedShortcuts = new Set();
   const watched = new WeakSet();
@@ -3296,49 +3301,47 @@
   setInterval(bindDiagnostics, 1500);
 
   window.hbysKumandaExecute = async command => {
+    const report = reportRemoteError;
     try {
       const cmd = command && command.cmd;
       if (cmd === 'alt1') {
-        await runShortcut('Enjeksiyon');
+        await runShortcut('Enjeksiyon', report);
         return { ok: true, message: 'Enjeksiyon (Alt+1) uygulandı' };
       }
       if (cmd === 'alt2') {
-        await runShortcut('Pansuman');
+        await runShortcut('Pansuman', report);
         return { ok: true, message: 'Pansuman (Alt+2) uygulandı' };
       }
       if (cmd === 'alt3') {
-        await runShortcut('Acil Servis');
+        await runShortcut('Acil Servis', report);
         return { ok: true, message: 'Acil Servis (Alt+3) uygulandı' };
       }
       if (cmd === 'alt4') {
-        await runOutpatient();
+        await runOutpatient(null, report);
         return { ok: true, message: 'Poliklinik (Alt+4) uygulandı' };
       }
       if (cmd === 'alt5') {
-        await toggleMacroMenu();
+        await toggleMacroMenu(report);
         return { ok: true, message: 'Makro Menüsü (Alt+5) açıldı' };
       }
       if (cmd === 'alt6') {
-        await toggleDiagnosisMenu();
+        await toggleDiagnosisMenu(report);
         return { ok: true, message: 'Tanı Menüsü (Alt+6) açıldı' };
       }
       if (cmd === 'shift2') {
-        await refreshOutpatientPatients();
+        await refreshOutpatientPatients(report);
         return { ok: true, message: 'Yenile + İlk Hasta (Çift Shift) uygulandı' };
       }
       if (cmd === 'ctrl2') {
-        focusIdentity();
+        focusIdentity(report);
         return { ok: true, message: 'TC Odakla (Çift Ctrl) uygulandı' };
       }
       if (cmd === 'tc_fill') {
         fillIdentityNumber(command.payload?.identityNumber);
         return { ok: true, message: 'Kimlik No yazıldı ve Enter gönderildi.' };
       }
-      if (cmd === 'f7') return startRegistration();
-      if (cmd === 'f8') {
-        startRegistration();
-        return { ok: true, message: 'Kayıt Başlat (F8) tetiklendi' };
-      }
+      if (cmd === 'f7') return startRegistration(true);
+      if (cmd === 'f8') return startRegistration(true);
       if (cmd === 'macro') {
         if (shortcutBusy || outpatientRunning || macroBatchActive) {
           return { ok: false, message: 'PC ekranında başka işlem sürüyor.' };
@@ -3361,7 +3364,7 @@
         await ensureMacroServiceList();
         const context = macroContext();
         assertMacroContext(context);
-        await runMacroBatch(context, selected);
+        await runMacroBatch(context, selected, report);
         return { ok: true, message: (command.label || 'Makro') + ' uygulandı' };
       }
       if (cmd === 'diagnosis') {
@@ -3384,7 +3387,7 @@
         if (rows.length > 1) {
           return { ok: false, message: 'Hastada birden fazla tanı var; PC ekranından seç.' };
         }
-        await applyDiagnosisReplacement(context, [item], rows.length === 1 ? 0 : -1);
+        await applyDiagnosisReplacement(context, [item], rows.length === 1 ? 0 : -1, report);
         return { ok: true, message: (command.label || code) + ' uygulandı' };
       }
       return { ok: false, message: 'Desteklenmeyen komut: ' + String(cmd || '') };
