@@ -1,4 +1,4 @@
-// Form Doldur uygulaması — sürüm 3.6.80
+// Form Doldur uygulaması — sürüm 3.6.81
 (() => {
   'use strict';
   if (!['http:', 'https:'].includes(location.protocol)) return;
@@ -703,6 +703,22 @@
     const input = [...matches][0];
     input.scrollIntoView({ block: 'nearest', inline: 'nearest' });
     input.focus();
+  };
+  const fillIdentityNumber = number => {
+    if (typeof number !== 'string' || !/^[1-9][0-9]{10}$/.test(number)) {
+      throw new Error('11 haneli geçerli biçimde bir T.C. Kimlik No gerekli.');
+    }
+    if (shortcutBusy || !document.hasFocus() || !registrationOpen() ||
+        frameDocuments().some(({doc}) => [...doc.querySelectorAll('.x-message-box,[role=alertdialog],[aria-modal="true"],.x-mask')].some(shown))) {
+      throw new Error('Hasta Kabul ekranını öne getir ve açık uyarıları kapat.');
+    }
+    const fields = identityFields();
+    if (fields.size !== 1) throw new Error('Düzenlenebilir Kimlik No kutusu bulunamadı.');
+    const [input] = fields;
+    if (input.value.trim()) throw new Error('Kimlik No kutusu dolu. Önce bilgisayarda kutuyu temizle.');
+    // Yalnızca alanın değerini yaz. HBYS olaylarını veya sorgu tuşlarını tetikleme.
+    input.value = number;
+    if (input.value !== number) throw new Error('Kimlik No kutusu değeri kabul etmedi.');
   };
   const createModifierTapHandler = (modifier, onDouble, interval = 500) => {
     let down = false;
@@ -3284,6 +3300,10 @@
         focusIdentity();
         return { ok: true, message: 'TC Odakla (Çift Ctrl) uygulandı' };
       }
+      if (cmd === 'tc_fill') {
+        fillIdentityNumber(command.payload?.identityNumber);
+        return { ok: true, message: 'Kimlik No kutuya yazıldı.' };
+      }
       if (cmd === 'f8') {
         startRegistration();
         return { ok: true, message: 'Kayıt Başlat (F8) tetiklendi' };
@@ -3341,5 +3361,6 @@
       return { ok: false, message: String(error?.message || error) };
     }
   };
+  window.hbysKumandaExecute.supportsIdentityFill = true;
 
 })();
