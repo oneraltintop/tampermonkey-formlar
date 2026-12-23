@@ -1,4 +1,4 @@
-// Form Doldur uygulaması — sürüm 3.6.83
+// Form Doldur uygulaması — sürüm 3.6.84
 (() => {
   'use strict';
   if (!['http:', 'https:'].includes(location.protocol)) return;
@@ -669,7 +669,7 @@
   };
   const startRegistration = () => {
     if (shortcutBusy || !registrationOpen() || !document.hasFocus() ||
-        frameDocuments().some(({doc}) => [...doc.querySelectorAll('.x-window,[role=dialog],[role=alertdialog],.x-mask')].some(shown))) return;
+        frameDocuments().some(({doc}) => [...doc.querySelectorAll('.x-window,[role=dialog],[role=alertdialog],.x-mask')].some(shown))) return false;
     const doc = [...identityFields(true)][0].ownerDocument;
     const buttons = new Set();
     for (const e of doc.querySelectorAll('.x-btn,button,[role=button],input[type=button]')) {
@@ -679,11 +679,12 @@
       if (/\byeni\s*kayıt\b/iu.test(normalize(labels)) && /\bf7\b/i.test(labels))
         buttons.add(e.closest('.x-btn') || e);
     }
-    if (buttons.size > 1) return;
+    if (buttons.size > 1) return false;
     if (buttons.size === 1) {
       const [button] = buttons;
-      if (!button.closest(':disabled,[disabled],[aria-disabled=true],.x-item-disabled,.x-btn-disabled')) button.click();
-      return;
+      if (button.closest(':disabled,[disabled],[aria-disabled=true],.x-item-disabled,.x-btn-disabled')) return false;
+      button.click();
+      return true;
     }
     // HBYS may expose only its keyboard shortcut. Never retry or send Enter.
     const target = doc.activeElement || doc.body;
@@ -692,6 +693,7 @@
         key:'F7', code:'F7', keyCode:118, which:118, bubbles:true, cancelable:true, view:doc.defaultView
       }));
     }
+    return true;
   };
   const focusIdentity = () => {
     if (shortcutBusy) return;
@@ -3321,6 +3323,11 @@
       if (cmd === 'tc_fill') {
         fillIdentityNumber(command.payload?.identityNumber);
         return { ok: true, message: 'Kimlik No yazıldı ve Enter gönderildi.' };
+      }
+      if (cmd === 'f7') {
+        return startRegistration()
+          ? { ok: true, message: 'Yeni Kayıt (F7) komutu gönderildi.' }
+          : { ok: false, message: 'Hasta Kabul ekranını öne getir ve Yeni Kayıt düğmesinin etkin olduğunu kontrol et.' };
       }
       if (cmd === 'f8') {
         startRegistration();
