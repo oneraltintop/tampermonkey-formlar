@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Form Doldur
 // @namespace    local.atv.form
-// @version      3.5.0
+// @version      3.5.1
 // @description  Hasta kayıt ekranında pencere kapatma kodunu GitHub'dan yükler.
 // @match        *://hbys.aydinism.gov.tr/hbys-web/desktop/desktop.html*
 // @updateURL    https://raw.githubusercontent.com/oneraltintop/tampermonkey-formlar/main/form-doldur.user.js
@@ -12,6 +12,7 @@
 // @grant        GM_setValue
 // @grant        GM_registerMenuCommand
 // @connect      api.github.com
+// @connect      raw.githubusercontent.com
 // @connect      hbys-kumanda-production.up.railway.app
 // @noframes
 // ==/UserScript==
@@ -88,6 +89,8 @@
       document.getElementById('a101-form-loader')) return;
 
   const pairing = readPairing(GM_getValue(pairingSetting, ''));
+  let connectionStatus = pairing ? 'Form Doldur yükleniyor.' : 'Bu Chrome profili henüz eşleştirilmedi.';
+  GM_registerMenuCommand('HBYS Kumanda bağlantı durumu', () => alert(connectionStatus));
 
   function kumandaRequest(method, path, body) {
     return new Promise((resolve, reject) => {
@@ -137,9 +140,12 @@
     const { receiver, identityKey } = pairing;
     const identity = identityKey && execute.supportsIdentityFill && globalThis.crypto?.subtle;
     const pollPath = '/api/poll?wait=10&receiver=' + receiver + (identity ? '&identity=1' : '');
+    const label = receiver === 'registration' ? 'Hasta Kabul' : 'Poliklinik';
+    connectionStatus = label + ': Railway bağlantısı bekleniyor.';
     while (true) {
       try {
         const { command } = await kumandaRequest('GET', pollPath);
+        connectionStatus = label + ': Railway bağlantısı çalışıyor.';
         if (!command) continue;
         let result;
         try {
@@ -153,7 +159,9 @@
           ok: Boolean(result?.ok),
           message: result?.message || 'Komut sonucu alınamadı.'
         });
-      } catch {
+      } catch (error) {
+        const status = error?.message === 'HTTP 401' ? 'Eşleştirme kodu geçersiz.' : 'Railway bağlantısı yanıt vermedi.';
+        connectionStatus = label + ': ' + status;
         await new Promise(resolve => setTimeout(resolve, 1500));
       }
     }
@@ -167,79 +175,91 @@
   status.style.cssText = 'position:fixed;bottom:24px;right:24px;z-index:2147483647;background:#000;color:#fff;border:0;border-radius:10px;padding:14px 20px;font:bold 16px Arial,sans-serif';
   document.body.appendChild(status);
 
-  const fail = (message, label = 'Yüklenemedi · Sayfayı yenile') => {
-    status.textContent = label;
-    status.title = message;
-    console.error('[Form Doldur]', message);
-  };
-
-  const start = Date.now();
-  let finished = false;
-  let request;
-  // anonymous isteklerde tarayıcının timeout seçeneğine ek olarak süreyi kendimiz sınırla.
-  const timer = setTimeout(() => {
-    if (finished) return;
-    finished = true;
-    request?.abort();
-    fail('GitHub bağlantısı 15 saniyede tamamlanamadı.');
-  }, 15000);
-  const finish = (callback) => (...args) => {
-    if (finished) return;
-    finished = true;
-    clearTimeout(timer);
-    callback(...args);
-  };
-
-  try {
-    request = GM_xmlhttpRequest({
-      method: 'GET',
-      // Raw dosya adresi yerine Contents API: önbelleksiz güncel içerik iste.
-      url: 'https://api.github.com/repos/oneraltintop/tampermonkey-formlar/contents/form-doldur.app.js?ref=main&t=' + start,
-      headers: {
-        Accept: 'application/vnd.github.raw+json',
-        'Cache-Control': 'no-cache',
-        Pragma: 'no-cache'
-      },
-      nocache: true,
-      revalidate: true,
-      timeout: 15000,
-      anonymous: true,
-      onload: finish((response) => {
-        if (response.status === 403 || response.status === 429) {
-          fail('GitHub erişimi veya istek sınırı. HTTP ' + response.status,
-            'GitHub erişimi sınırlı · Biraz bekle');
-          return;
-        }
-        if (response.status !== 200) {
-          fail('GitHub kodu alınamadı. HTTP ' + response.status);
-          return;
-        }
-        try {
-          const source = response.responseText;
-          const version = typeof source === 'string' &&
-            source.match(/^\/\/ Form Doldur uygulaması — sürüm ([0-9.]+)\r?\n/);
-          if (!version) throw new Error('GitHub beklenen uygulama kodunu döndürmedi.');
-          const execute = new Function('formDoldurSettings',
-            source + '\nreturn window.hbysKumandaExecute;\n//# sourceURL=form-doldur.app.js'
-          )(doctorSettings);
-          const button = document.getElementById('a101-form-doldur');
-          if (!button) {
-            fail('Bu sayfa için uygulama koduna henüz form desteği eklenmedi.',
-              'Bu sayfa için form henüz hazırlanmadı');
-            return;
-          }
-          button.title = 'Yükleyici 3.5.0 · Uygulama ' + version[1] +
-            ' · ' + ((Date.now() - start) / 1000).toFixed(1) + ' sn';
-          status.remove();
-          if (pairing && typeof execute === 'function') void runKumanda(execute);
-        } catch (error) {
-          fail(error.message);
-        }
-      }),
-      onerror: finish(() => fail('GitHub bağlantısı kurulamadı.')),
-      ontimeout: finish(() => fail('GitHub bağlantısı zaman aşımına uğradı.'))
+  function githubSource(url, accept) {
+    return new Promise((resolve, reject) => {
+      let finished = false;
+      let request;
+      const finish = (callback, value) => {
+        if (finished) return;
+        finished = true;
+        clearTimeout(timer);
+        callback(value);
+      };
+      const timeout = () => finish(reject, { message: 'GitHub bağlantısı zaman aşımına uğradı.', retry: true });
+      const timer = setTimeout(() => {
+        timeout();
+        request?.abort?.();
+      }, 8000);
+      try {
+        request = GM_xmlhttpRequest({
+          method: 'GET', url,
+          headers: { Accept: accept, 'Cache-Control': 'no-cache', Pragma: 'no-cache' },
+          nocache: true, revalidate: true, timeout: 8000, anonymous: true,
+          onload: response => {
+            if (response.status === 200) {
+              const source = response.responseText;
+              const version = typeof source === 'string' && source.match(/^\/\/ Form Doldur uygulaması — sürüm ([0-9.]+)\r?\n/);
+              if (version) finish(resolve, { source, version: version[1] });
+              else finish(reject, { message: 'GitHub beklenen Form Doldur kodunu döndürmedi.', retry: false });
+              return;
+            }
+            const rateLimited = response.status === 429 || (response.status === 403 &&
+              /^x-ratelimit-remaining:\s*0\s*$/im.test(response.responseHeaders || ''));
+            finish(reject, { message: 'GitHub kodu alınamadı. HTTP ' + response.status, retry: rateLimited || response.status >= 500 });
+          },
+          onerror: () => finish(reject, { message: 'GitHub bağlantısı kurulamadı.', retry: true }),
+          ontimeout: timeout,
+          onabort: () => finish(reject, { message: 'GitHub isteği iptal edildi.', retry: false })
+        });
+      } catch (error) {
+        finish(reject, { message: error.message, retry: false });
+      }
     });
-  } catch (error) {
-    finish(() => fail(error.message))();
   }
+
+  async function loadApp() {
+    const start = Date.now();
+    const apiUrl = 'https://api.github.com/repos/oneraltintop/tampermonkey-formlar/contents/form-doldur.app.js?ref=main&t=' + start;
+    const rawUrl = 'https://raw.githubusercontent.com/oneraltintop/tampermonkey-formlar/main/form-doldur.app.js?t=' + start;
+    status.disabled = true;
+    status.textContent = 'Form Doldur yükleniyor…';
+    connectionStatus = status.textContent;
+    let loaded;
+    try {
+      try {
+        loaded = await githubSource(apiUrl, 'application/vnd.github.raw+json');
+      } catch (error) {
+        if (!error.retry) throw error;
+        status.textContent = 'Form Doldur: GitHub yeniden deneniyor…';
+        connectionStatus = status.textContent;
+        loaded = await githubSource(rawUrl, 'text/plain');
+      }
+    } catch (error) {
+      connectionStatus = error.message;
+      status.textContent = 'Yüklenemedi · Yeniden dene';
+      status.title = connectionStatus;
+      status.disabled = false;
+      return;
+    }
+    try {
+      const execute = new Function('formDoldurSettings',
+        loaded.source + '\nreturn window.hbysKumandaExecute;\n//# sourceURL=form-doldur.app.js'
+      )(doctorSettings);
+      const marker = document.getElementById('a101-form-doldur');
+      if (!marker) throw new Error('Bu sayfa için Form Doldur başlatılamadı.');
+      marker.title = 'Yükleyici 3.5.1 · Uygulama ' + loaded.version +
+        ' · ' + ((Date.now() - start) / 1000).toFixed(1) + ' sn';
+      status.remove();
+      if (pairing && typeof execute === 'function') void runKumanda(execute);
+      else connectionStatus = pairing ? 'Form Doldur kumanda işlevini yüklemedi.' : 'Bu Chrome profili henüz eşleştirilmedi.';
+    } catch (error) {
+      connectionStatus = error.message;
+      status.textContent = 'Form Doldur başlatılamadı.';
+      status.title = connectionStatus;
+      console.error('[Form Doldur]', connectionStatus);
+    }
+  }
+
+  status.addEventListener('click', loadApp);
+  void loadApp();
 })();

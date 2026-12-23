@@ -33,8 +33,8 @@ Etkinleştirme tek başına formu tanımaz. İlgili formun doldurma mantığı a
 - `form-doldur.app.js`: GitHub'da tutulan asıl form kodu. Ayrı bir Tampermonkey betiği olarak kurulmaz.
 - Yükleyici sayfalarda yerel etkinleştirme menüsünü sunar; izin verilmeyen sayfalarda GitHub'a istek yapmaz, uzak kod çalıştırmaz ve sayfaya düğme eklemez.
 - A101 kariyer sayfası varsayılan olarak etkindir; menüden kapatılabilir.
-- Etkin sayfalarda güncel kod GitHub Contents API'den önbellek kullanmama seçenekleriyle alınır. İstekte sayfanın URL'si veya form değerleri gönderilmez. GitHub bağlantısı IP adresi gibi olağan ağ bilgilerini içerir.
-- İnternet gerekir. GitHub veya ağ kaynaklı gecikmeler tamamen ortadan kalkmaz. API erişimi veya istek sınırı hataları kullanıcıya gösterilir. Eski Raw koda sessizce dönülmez. İstek süresi 15 saniyeyle sınırlıdır.
+- Etkin sayfalarda kod, GitHub Contents API üzerinden önbellek kullanmama seçenekleriyle alınır. Geçici bağlantı veya istek sınırı hatasında aynı deponun `main` dalındaki GitHub Raw adresi bir kez denenir ve bu durum ekranda gösterilir. İsteklerde sayfanın URL'si veya form değerleri gönderilmez.
+- Her yükleme denemesinin süresi 8 saniyeyle sınırlıdır. Bağlantı kurulamazsa **Yeniden dene** düğmesi görünür. Kumanda durumuna Tampermonkey menüsündeki **HBYS Kumanda bağlantı durumu** seçeneğinden bakılabilir.
 - Uzak kod, etkinleştirilen sayfanın içeriğine erişebilir. Bu nedenle yalnızca kendi yönettiğin bu depodan kod yüklenir. Gizli bilgiler veya erişim anahtarları kullanılmaz.
 
 ## Mevcut deneme
