@@ -1,4 +1,4 @@
-// Form Doldur uygulaması — sürüm 3.6.84
+// Form Doldur uygulaması — sürüm 3.6.85
 (() => {
   'use strict';
   if (!['http:', 'https:'].includes(location.protocol)) return;
@@ -668,32 +668,42 @@
     } else if (tagged) document.title = document.title.slice(f8Tag.length);
   };
   const startRegistration = () => {
-    if (shortcutBusy || !registrationOpen() || !document.hasFocus() ||
-        frameDocuments().some(({doc}) => [...doc.querySelectorAll('.x-window,[role=dialog],[role=alertdialog],.x-mask')].some(shown))) return false;
-    const doc = [...identityFields(true)][0].ownerDocument;
-    const buttons = new Set();
-    for (const e of doc.querySelectorAll('.x-btn,button,[role=button],input[type=button]')) {
-      if (!shown(e)) continue;
-      const labels = [e.textContent, e.title, e.getAttribute('aria-label'), e.getAttribute('data-qtip'),
-        e.matches('input') ? e.value : ''].filter(Boolean).join(' ');
-      if (/\byeni\s*kayıt\b/iu.test(normalize(labels)) && /\bf7\b/i.test(labels))
-        buttons.add(e.closest('.x-btn') || e);
+    if (shortcutBusy) return { ok: false, message: 'Hasta Kabul’de başka bir işlem sürüyor.' };
+    if (!registrationOpen() || !document.hasFocus()) {
+      return { ok: false, message: 'Hasta Kabul ekranını bilgisayarda öne getir.' };
     }
-    if (buttons.size > 1) return false;
+    const doc = [...identityFields(true)][0].ownerDocument;
+    const blockingLayer = '.x-message-box,[role="alertdialog"],[aria-modal="true"],.x-mask';
+    if ([...doc.querySelectorAll(blockingLayer)].some(shown)) {
+      return { ok: false, message: 'Hasta Kabul’de açık uyarıyı kapatıp tekrar dene.' };
+    }
+    const buttons = new Set();
+    const newRegistrationLabel = /^(?:\[f7\]\s*)?yeni\s+kayıt(?:\s*(?:\[f7\]|\(f7\)|f7))?$/u;
+    for (const element of doc.querySelectorAll('.x-btn,button,[role="button"],input[type="button"]')) {
+      if (!shown(element)) continue;
+      const labels = [element.textContent, element.title, element.getAttribute('aria-label'),
+        element.getAttribute('data-qtip'), element.matches('input') ? element.value : ''];
+      if (labels.some(label => label && newRegistrationLabel.test(normalize(label)))) {
+        buttons.add(element.closest('.x-btn') || element);
+      }
+    }
+    if (buttons.size > 1) return { ok: false, message: 'Birden fazla Yeni Kayıt düğmesi bulundu.' };
     if (buttons.size === 1) {
       const [button] = buttons;
-      if (button.closest(':disabled,[disabled],[aria-disabled=true],.x-item-disabled,.x-btn-disabled')) return false;
+      if (button.closest(':disabled,[disabled],[aria-disabled=true],.x-item-disabled,.x-btn-disabled')) {
+        return { ok: false, message: 'Hasta Kabul’de Yeni Kayıt düğmesi şu anda pasif.' };
+      }
       button.click();
-      return true;
+      return { ok: true, message: 'Yeni Kayıt düğmesine basıldı.' };
     }
-    // HBYS may expose only its keyboard shortcut. Never retry or send Enter.
+
     const target = doc.activeElement || doc.body;
-    for (const type of ['keydown','keyup']) {
+    for (const type of ['keydown', 'keyup']) {
       target.dispatchEvent(new doc.defaultView.KeyboardEvent(type, {
-        key:'F7', code:'F7', keyCode:118, which:118, bubbles:true, cancelable:true, view:doc.defaultView
+        key: 'F7', code: 'F7', keyCode: 118, which: 118, bubbles: true, cancelable: true, view: doc.defaultView
       }));
     }
-    return true;
+    return { ok: true, message: 'F7 gönderildi. Yeni Kayıt ekranını bilgisayarda kontrol et.' };
   };
   const focusIdentity = () => {
     if (shortcutBusy) return;
@@ -3324,11 +3334,7 @@
         fillIdentityNumber(command.payload?.identityNumber);
         return { ok: true, message: 'Kimlik No yazıldı ve Enter gönderildi.' };
       }
-      if (cmd === 'f7') {
-        return startRegistration()
-          ? { ok: true, message: 'Yeni Kayıt (F7) komutu gönderildi.' }
-          : { ok: false, message: 'Hasta Kabul ekranını öne getir ve Yeni Kayıt düğmesinin etkin olduğunu kontrol et.' };
-      }
+      if (cmd === 'f7') return startRegistration();
       if (cmd === 'f8') {
         startRegistration();
         return { ok: true, message: 'Kayıt Başlat (F8) tetiklendi' };
