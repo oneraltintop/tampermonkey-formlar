@@ -1,4 +1,4 @@
-// Form Doldur uygulaması — sürüm 3.6.82
+// Form Doldur uygulaması — sürüm 3.6.83
 (() => {
   'use strict';
   if (!['http:', 'https:'].includes(location.protocol)) return;
@@ -708,18 +708,22 @@
     if (typeof number !== 'string' || !/^[1-9][0-9]{10}$/.test(number)) {
       throw new Error('11 haneli geçerli biçimde bir T.C. Kimlik No gerekli.');
     }
-    if (shortcutBusy || !document.hasFocus() || !registrationOpen() ||
-        frameDocuments().some(({doc}) => [...doc.querySelectorAll('.x-message-box,[role=alertdialog],[aria-modal="true"],.x-mask')].some(shown))) {
-      throw new Error('Hasta Kabul ekranını öne getir ve açık uyarıları kapat.');
+    const hasBlockingLayer = () => frameDocuments().some(({doc}) =>
+      [...doc.querySelectorAll('.x-message-box,[role=alertdialog],[aria-modal="true"],.x-mask')].some(shown));
+    if (shortcutBusy || !registrationOpen() || hasBlockingLayer()) {
+      throw new Error('Hasta Kabul ekranını aç ve varsa uyarıları kapat.');
     }
     const fields = identityFields();
     if (fields.size !== 1) throw new Error('Düzenlenebilir Kimlik No kutusu bulunamadı.');
     const [input] = fields;
     if (input.value.trim()) throw new Error('Kimlik No kutusu dolu. Önce bilgisayarda kutuyu temizle.');
     const doc = input.ownerDocument;
-    input.focus();
-    if (!input.isConnected || doc.activeElement !== input || input.disabled || input.readOnly || input.value.trim()) {
-      throw new Error('Kimlik No kutusu odağa alınamadı veya değişti.');
+    const foreground = document.hasFocus();
+    if (foreground) input.focus();
+    const inputReady = () => shown(input) && !input.disabled && !input.readOnly &&
+      (!foreground || doc.activeElement === input) && !hasBlockingLayer();
+    if (!inputReady() || input.value.trim()) {
+      throw new Error('Kimlik No kutusu kullanılamıyor veya değişti.');
     }
     input.value = number;
     if (input.value !== number) throw new Error('Kimlik No kutusu değeri kabul etmedi.');
@@ -728,7 +732,7 @@
       key: 'Enter', code: 'Enter', keyCode: 13, which: 13, charCode: type === 'keypress' ? 13 : 0,
       bubbles: true, cancelable: true, view: doc.defaultView
     });
-    const inputStillActive = () => input.isConnected && doc.activeElement === input && input.value === number;
+    const inputStillActive = () => inputReady() && input.value === number;
     if (input.dispatchEvent(enter('keydown')) && inputStillActive()) {
       input.dispatchEvent(enter('keypress'));
     }
