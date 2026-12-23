@@ -1,4 +1,4 @@
-// Form Doldur uygulaması — sürüm 3.6.86
+// Form Doldur uygulaması — sürüm 3.6.87
 (() => {
   'use strict';
   if (!['http:', 'https:'].includes(location.protocol)) return;
@@ -999,7 +999,7 @@
           }
         }
       }
-      if (selection && contexts.length === 0) return;
+      if (selection && !selection.fromPhoneList && contexts.length === 0) return;
       if (contexts.length !== 1) throw new Error('Tek bir açık Poliklinik ekranı bulunamadı.');
       const { doc, root, anchor } = contexts[0];
       const selectedRows = [...doc.querySelectorAll(
@@ -1010,7 +1010,7 @@
       }
       const patientRow = selectedRows[0];
       if (selection && (doc !== selection.doc || patientRow !== selection.row)) {
-        throw new Error('Çift Shift ile seçilen hasta değişti.');
+        throw new Error('Seçilen hasta değişti.');
       }
       // Yalnızca bellekte karşılaştırılır; rapora, depoya veya ağa gönderilmez.
       const patientSnapshot = patientRow.textContent;
@@ -1033,7 +1033,7 @@
       assertPatient();
       const accepts = outpatientActions(root, 'kabul');
       // Çift Shift yalnızca kabul bekleyen ilk hastada otomatik devam eder.
-      if (selection && accepts.length === 0) return;
+      if (selection && !selection.fromPhoneList && accepts.length === 0) return;
       if (diagnosisWindows(doc).length) throw new Error('Önce açık tanı listesini kapat.');
       if (accepts.length > 1) throw new Error('Birden fazla Kabul düğmesi bulundu.');
       if (accepts.length === 1) {
@@ -1688,6 +1688,7 @@
     if (selected.length !== 1 || selected[0].textContent !== context.patientSnapshot) {
       throw new Error('Seçili hasta veya başvuru değişti. İşlem durduruldu.');
     }
+    if (context.phoneTarget) verifyPhonePatient(context.doc, context.phoneTarget);
     return true;
   };
   const assertMacroContext = context => {
@@ -1872,6 +1873,7 @@
         if (latest.doc !== original.doc || latest.patientSnapshot !== original.patientSnapshot) {
           throw new Error('Hasta veya başvuru değişti. Kalan makrolar gönderilmedi.');
         }
+        latest.phoneTarget = original.phoneTarget;
         const loading = macroFieldLoading(latest);
         if (loading || latest.field.value.trim() || latest.field.disabled || latest.field.readOnly) {
           reason = loading ? 'Makro alanını örten yükleme var' :
@@ -3110,10 +3112,7 @@
         return Date.now() - settledAt >= 300 ? { first } : null;
       }, 'Hasta listesinin yenilendiği doğrulanamadı. Hasta seçilmedi.');
   }
-  const refreshOutpatientPatients = async (report = reportLocalError) => {
-    if (outpatientListRefreshing || shortcutBusy || outpatientRunning || macroBatchActive ||
-        macroMenu || diagnosisMenu || macroMenuOpening || diagnosisMenuOpening ||
-        document.getElementById('form-teknik-panel')) return;
+  const outpatientPatientLists = () => {
     const gridSelector = '.x-grid, .x-grid-panel';
     const contexts = [];
     let outpatientFound = false;
@@ -3129,6 +3128,104 @@
         if (shown(grid) && isOutpatientPatientGrid(grid)) contexts.push({ doc, grid });
       }
     }
+    return { outpatientFound, contexts };
+  };
+
+  const phoneListRow = row => row.closest('.x-grid-item') || row;
+  const phoneListRows = grid => [...new Set(shiftRows(grid).map(phoneListRow))];
+  let phonePatientList = null;
+  const readPhonePatientList = () => {
+    const { contexts } = outpatientPatientLists();
+    if (contexts.length !== 1) throw new Error('Fonet’te tek bir Poliklinik hasta listesi açık olmalı.');
+    const { doc, grid } = contexts[0];
+    if (grid.getAttribute('aria-busy') === 'true' || patientListCovered(grid)) {
+      throw new Error('Hasta listesi yükleniyor. Biraz bekle.');
+    }
+    const rows = phoneListRows(grid);
+    if (rows.length > 200) throw new Error('Fonet’te hasta listesini filtreleyip tekrar dene.');
+    const snapshot = Array.from(crypto.getRandomValues(new Uint8Array(16)),
+      byte => byte.toString(16).padStart(2, '0')).join('');
+    const listing = {
+      snapshot, doc, grid, expiresAt: Date.now() + 120000,
+      rows: rows.map(row => ({ row, text: row.textContent, record: row.getAttribute('data-recordid') }))
+    };
+    phonePatientList = listing;
+    setTimeout(() => {
+      if (phonePatientList === listing) phonePatientList = null;
+    }, 120000);
+    return { snapshot, count: rows.length };
+  };
+
+  const selectPhonePatient = async ({ snapshot, position } = {}) => {
+    const list = phonePatientList;
+    if (!list || list.snapshot !== snapshot || Date.now() >= list.expiresAt) {
+      throw new Error('Hasta listesi güncel değil. Telefondan listeyi yeniden aç.');
+    }
+    const candidate = Number.isInteger(position) && list.rows[position - 1];
+    if (!candidate) throw new Error('Seçilen sıra listede bulunamadı.');
+    const { doc, grid } = list;
+    const { row, text, record } = candidate;
+    const assertRow = () => {
+      if (!shown(grid) || phoneListRows(grid)[position - 1] !== row ||
+          row.textContent !== text || row.getAttribute('data-recordid') !== record) {
+        throw new Error('Hasta listesi değişti. Telefondan listeyi yeniden aç.');
+      }
+    };
+    assertRow();
+    const openDialog = () => [...doc.querySelectorAll('.x-message-box, [role="alertdialog"], [aria-modal="true"]')]
+      .some(dialog => !dialog.contains(grid) && shown(dialog));
+    if (openDialog()) throw new Error('Önce Poliklinikte açık uyarıyı kapat.');
+    if (grid.getAttribute('aria-busy') === 'true' || patientListCovered(grid)) {
+      throw new Error('Hasta listesi yükleniyor. Listeyi yeniden aç.');
+    }
+    const selected = macroPatientRows(doc);
+    const previous = readOutpatientEncounter(doc);
+    if (selected.length && (!previous || selected.length !== 1)) {
+      throw new Error('Fonet’te açık başvuru henüz doğrulanamadı. İşlem başlatılmadı.');
+    }
+    const alreadySelected = selected.length === 1 && phoneListRow(selected[0]) === row;
+    let latest = null;
+    let stableAt = 0;
+    if (!alreadySelected) clickVisitRow(doc, row);
+    const encounter = await waitUntil(() => {
+      assertRow();
+      if (openDialog()) throw new Error('Hasta açılırken uyarı çıktı. İşlem başlatılmadı.');
+      const current = readOutpatientEncounter(doc);
+      const rows = macroPatientRows(doc);
+      if (rows.length !== 1 || phoneListRow(rows[0]) !== row || !current ||
+          (!alreadySelected && current.value === previous?.value) || maskOver(current.field)) {
+        latest = null;
+        return null;
+      }
+      if (latest?.field !== current.field || latest?.value !== current.value) {
+        latest = current;
+        stableAt = Date.now();
+        return null;
+      }
+      return Date.now() - stableAt >= 250 ? { ...current, row: rows[0] } : null;
+    }, 'Seçilen hastanın başvurusu doğrulanamadı. İşlem başlatılmadı.');
+    return {
+      doc, row: encounter.row, patientSnapshot: encounter.row.textContent,
+      encounter: encounter.value, encounterField: encounter.field, fromPhoneList: true
+    };
+  };
+
+  const verifyPhonePatient = (doc, target) => {
+    const current = readOutpatientEncounter(doc);
+    if (doc !== target.doc || current?.field !== target.encounterField || current?.value !== target.encounter) {
+      throw new Error('Seçilen hastanın başvurusu değişti. İşlem durduruldu.');
+    }
+    const selected = macroPatientRows(doc);
+    if (selected.length !== 1 || selected[0] !== target.row || selected[0].textContent !== target.patientSnapshot) {
+      throw new Error('Seçilen hasta değişti. İşlem durduruldu.');
+    }
+  };
+
+  const refreshOutpatientPatients = async (report = reportLocalError) => {
+    if (outpatientListRefreshing || shortcutBusy || outpatientRunning || macroBatchActive ||
+        macroMenu || diagnosisMenu || macroMenuOpening || diagnosisMenuOpening ||
+        document.getElementById('form-teknik-panel')) return;
+    const { outpatientFound, contexts } = outpatientPatientLists();
     if (!outpatientFound) return;
     outpatientListRefreshing = true;
     shortcutBusy = true;
@@ -3303,7 +3400,31 @@
   window.hbysKumandaExecute = async command => {
     const report = reportRemoteError;
     try {
-      const cmd = command && command.cmd;
+      let cmd = command?.cmd;
+      let payload = command?.payload;
+      let target;
+      if (cmd === 'patient_list' || cmd === 'patient_action') {
+        if (shortcutBusy || outpatientRunning || macroBatchActive || outpatientListRefreshing ||
+            macroMenu || diagnosisMenu || macroMenuOpening || diagnosisMenuOpening ||
+            document.getElementById('form-teknik-panel')) {
+          return { ok: false, message: 'Poliklinikte işlem veya açık menü var. Önce onu kapat.' };
+        }
+        if (cmd === 'patient_list') return { ok: true, message: JSON.stringify(readPhonePatientList()) };
+        const operation = payload?.operation;
+        if (!['alt4', 'alt5', 'alt6', 'macro', 'diagnosis', 'select'].includes(operation)) {
+          return { ok: false, message: 'Seçili hasta için geçersiz işlem.' };
+        }
+        shortcutBusy = true;
+        try {
+          target = await selectPhonePatient(payload);
+          verifyPhonePatient(target.doc, target);
+        } finally {
+          shortcutBusy = false;
+        }
+        if (operation === 'select') return { ok: true, message: 'Seçili sıra Fonet’te açıldı.' };
+        cmd = operation;
+        payload = payload.data;
+      }
       if (cmd === 'alt1') {
         await runShortcut('Enjeksiyon', report);
         return { ok: true, message: 'Enjeksiyon (Alt+1) uygulandı' };
@@ -3317,7 +3438,7 @@
         return { ok: true, message: 'Acil Servis (Alt+3) uygulandı' };
       }
       if (cmd === 'alt4') {
-        await runOutpatient(null, report);
+        await runOutpatient(target || null, report);
         return { ok: true, message: 'Poliklinik (Alt+4) uygulandı' };
       }
       if (cmd === 'alt5') {
@@ -3346,7 +3467,7 @@
         if (shortcutBusy || outpatientRunning || macroBatchActive) {
           return { ok: false, message: 'PC ekranında başka işlem sürüyor.' };
         }
-        const codes = Array.isArray(command?.payload?.codes) ? command.payload.codes : [];
+        const codes = Array.isArray(payload?.codes) ? payload.codes : [];
         const seen = new Set();
         const selected = [];
         for (const raw of codes) {
@@ -3361,8 +3482,12 @@
         if (!selected.length) {
           return { ok: false, message: 'Geçerli makro bulunamadı.' };
         }
-        await ensureMacroServiceList();
+        await ensureMacroServiceList(target);
         const context = macroContext();
+        if (target) {
+          verifyPhonePatient(context.doc, target);
+          context.phoneTarget = target;
+        }
         assertMacroContext(context);
         await runMacroBatch(context, selected, report);
         return { ok: true, message: (command.label || 'Makro') + ' uygulandı' };
@@ -3371,12 +3496,16 @@
         if (shortcutBusy || outpatientRunning || macroBatchActive) {
           return { ok: false, message: 'PC ekranında başka işlem sürüyor.' };
         }
-        const code = String(command?.payload?.code || '').trim().toUpperCase();
+        const code = String(payload?.code || '').trim().toUpperCase();
         const item = diagnosisFavorites.find(entry => entry.code === code);
         if (!item) {
           return { ok: false, message: 'Tanı favori listesinde yok.' };
         }
         const context = diagnosisContext();
+        if (target) {
+          verifyPhonePatient(context.doc, target);
+          context.phoneTarget = target;
+        }
         assertDiagnosisPatient(context);
         openOutpatientTab(context.root, 'muayene bilgileri');
         const rows = await waitUntil(() => {
