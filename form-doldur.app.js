@@ -1,4 +1,4 @@
-// Form Doldur uygulaması — sürüm 3.6.91
+// Form Doldur uygulaması — sürüm 3.6.92
 (() => {
   'use strict';
   if (!['http:', 'https:'].includes(location.protocol)) return;
@@ -784,7 +784,9 @@
     const { ownerDocument: doc } = input;
     const block = registrationBlock(input);
     if (block) {
-      report(registrationBlockMessage(block));
+      if (block !== 'loading' || report !== reportLocalError) {
+        report(registrationBlockMessage(block));
+      }
       return;
     }
     input.scrollIntoView({ block: 'nearest', inline: 'nearest' });
