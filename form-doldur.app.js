@@ -1,4 +1,4 @@
-// Form Doldur uygulaması — sürüm 3.6.101
+// Form Doldur uygulaması — sürüm 3.6.102
 (() => {
   'use strict';
   if (!['http:', 'https:'].includes(location.protocol)) return;
@@ -2646,10 +2646,10 @@
     return diagnosisCodeCounts(expected);
   };
   const applyDiagnosisReplacement = async (context, targets, oldIndex, report = reportLocalError) => {
-    if (shortcutBusy || outpatientRunning || macroBatchActive) return;
+    if (shortcutBusy || outpatientRunning || macroBatchActive) return 'busy';
     if (!Array.isArray(targets) || !targets.length ||
         new Set(targets.map(item => item.code)).size !== targets.length ||
-        !targets.every(target => diagnosisFavorites.some(item => item.code === target.code && item.label === target.label))) return;
+        !targets.every(target => diagnosisFavorites.some(item => item.code === target.code && item.label === target.label))) return 'invalid';
     shortcutBusy = true;
     let mutationStarted = false;
     try {
@@ -2663,7 +2663,10 @@
           (!initial.length && oldIndex !== -1)) throw new Error('Değiştirilecek tanıyı seç.');
       const old = initial[oldIndex] || null;
       const targetCodes = targets.map(target => target.code);
-      if (targets.length === 1 && old?.code === targetCodes[0]) { closeDiagnosisMenu(); return; }
+      if (targets.length === 1 && old?.code === targetCodes[0]) {
+        closeDiagnosisMenu();
+        return 'unchanged';
+      }
       const expected = expectedDiagnosisCodes(initial, targetCodes, oldIndex);
       closeDiagnosisMenu();
       let reason = 'Tanı tablosu düzenlemeye hazır değil.';
@@ -2741,6 +2744,7 @@
       }, 'Etkin Kaydet düğmesi bulunamadı. Tanı listesini kontrol et.');
       verify();
       save.click();
+      return 'save_clicked';
     } catch (error) {
       report('[3.6.71] Tanı: ' + error.message + (mutationStarted ?
         ' Tanı listesinde kısmi değişiklik olabilir; yeniden denemeden önce kontrol et.' : ''));
@@ -3616,8 +3620,11 @@
         if (rows.length > 1) {
           return { ok: false, message: 'Hastada birden fazla tanı var; PC ekranından seç.' };
         }
-        await applyDiagnosisReplacement(context, [item], rows.length === 1 ? 0 : -1, report);
-        return { ok: true, message: (command.label || code) + ' uygulandı' };
+        const result = await applyDiagnosisReplacement(context, [item], rows.length === 1 ? 0 : -1, report);
+        if (result === 'unchanged') return { ok: true, message: code + ' tanısı zaten kayıtlı.' };
+        if (result === 'save_clicked') return { ok: true, message: 'Kaydet’e basıldı. Tanıyı Fonet’te doğrula.' };
+        if (result === 'busy') return { ok: false, message: 'PC ekranında başka işlem sürüyor. Tanı gönderilmedi.' };
+        return { ok: false, message: 'Tanı işlemi başlatılamadı.' };
       }
       return { ok: false, message: 'Desteklenmeyen komut: ' + String(cmd || '') };
     } catch (error) {
