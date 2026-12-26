@@ -1,4 +1,4 @@
-// Form Doldur uygulaması — sürüm 3.6.97
+// Form Doldur uygulaması — sürüm 3.6.98
 (() => {
   'use strict';
   if (!['http:', 'https:'].includes(location.protocol)) return;
@@ -2659,9 +2659,16 @@
       if (targets.length === 1 && old?.code === targetCodes[0]) { closeDiagnosisMenu(); return; }
       const expected = expectedDiagnosisCodes(initial, targetCodes, oldIndex);
       closeDiagnosisMenu();
-      const fields = [...context.root.querySelectorAll('input[name="pol.triaj"]')].filter(shown);
-      if (fields.length !== 1) throw new Error('Poliklinik formu doğrulanamadı.');
-      const actions = admissionTriageActions(context.root, context.doc, fields[0]);
+      const field = await waitUntil(() => {
+        assertDiagnosisPatient(context);
+        const fields = [...context.root.querySelectorAll('input[name="pol.triaj"]')].filter(shown);
+        return fields.length === 1 && fields[0] === context.anchor ? fields[0] : null;
+      }, 'Poliklinik formu hazır değil. Muayene Bilgileri sekmesini kontrol edip tanı menüsünü yeniden aç.');
+      assertDiagnosisPatient(context);
+      if (diagnosisSignature(diagnosisPatientRows(context.root)) !== context.diagnosisSnapshot) {
+        throw new Error('Beklerken tanı listesi değişti. Tanı menüsünü yeniden aç.');
+      }
+      const actions = admissionTriageActions(context.root, context.doc, field);
       if (actions && !actions.saves.length && actions.edits.length === 1) {
         actions.edits[0].click();
         await waitUntil(() => {
