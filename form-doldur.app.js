@@ -1,4 +1,4 @@
-// Form Doldur uygulaması — sürüm 3.6.94
+// Form Doldur uygulaması — sürüm 3.6.95
 (() => {
   'use strict';
   if (!['http:', 'https:'].includes(location.protocol)) return;
@@ -3203,10 +3203,7 @@
         return Date.now() - settledAt >= 300 ? { first } : null;
       }, 'Hasta listesinin yenilendiği doğrulanamadı. Hasta seçilmedi.');
   }
-  const refreshOutpatientPatients = async (report = reportLocalError) => {
-    if (outpatientListRefreshing || shortcutBusy || outpatientRunning || macroBatchActive ||
-        macroMenu || diagnosisMenu || macroMenuOpening || diagnosisMenuOpening ||
-        document.getElementById('form-teknik-panel')) return false;
+  const outpatientPatientGrids = () => {
     const gridSelector = '.x-grid, .x-grid-panel';
     const contexts = [];
     let outpatientFound = false;
@@ -3222,6 +3219,72 @@
         if (shown(grid) && isOutpatientPatientGrid(grid)) contexts.push({ doc, grid });
       }
     }
+    return { contexts, outpatientFound };
+  };
+
+  const navigateOutpatientPatient = async direction => {
+    if (outpatientListRefreshing || shortcutBusy || outpatientRunning || macroBatchActive ||
+        quickLauncher?.isConnected || macroMenu || diagnosisMenu || macroMenuOpening || diagnosisMenuOpening ||
+        document.getElementById('form-teknik-panel')) {
+      throw new Error('Poliklinikte açık menüyü veya devam eden işlemi kontrol et.');
+    }
+    const { contexts } = outpatientPatientGrids();
+    if (contexts.length !== 1) throw new Error('Fonet’te tek bir Poliklinik hasta listesi açık olmalı.');
+    const { doc, grid } = contexts[0];
+    const dialogOpen = () => [...doc.querySelectorAll('.x-window,[role="dialog"],[role="alertdialog"],[aria-modal="true"]')]
+      .some(dialog => !dialog.contains(grid) && shown(dialog));
+    const canonicalRow = row => row.closest('.x-grid-item') || row;
+    const listRows = () => [...new Set(shiftRows(grid).map(canonicalRow))];
+    const selectedRows = () => [...new Set(macroPatientRows(doc).map(canonicalRow))];
+    if (dialogOpen()) throw new Error('Poliklinikte açık Fonet penceresini kontrol et.');
+    if (grid.getAttribute('aria-busy') === 'true' || patientListCovered(grid)) {
+      throw new Error('Poliklinik listesi yükleniyor.');
+    }
+    const selected = selectedRows();
+    const previous = readOutpatientEncounter(doc);
+    const rows = listRows();
+    const index = selected.length === 1 ? rows.indexOf(selected[0]) : -1;
+    if (index < 0 || !previous) throw new Error('Önce İlk Hasta’ya bas veya Fonet’te bir hasta seç.');
+    const nextIndex = index + direction;
+    const target = rows[nextIndex];
+    if (!target) throw new Error(direction < 0 ? 'Açık listenin ilk hastasındasın.' : 'Açık listenin son hastasındasın.');
+    const rowText = target.textContent;
+    const recordId = target.getAttribute('data-recordid');
+    shortcutBusy = true;
+    try {
+      clickVisitRow(doc, target);
+      let stableValue = null;
+      let stableSince = 0;
+      await waitUntil(() => {
+        if (dialogOpen()) throw new Error('Hasta açılırken bir Fonet uyarısı çıktı. PC ekranını kontrol et.');
+        if (!shown(grid) || listRows()[nextIndex] !== target ||
+            target.textContent !== rowText || target.getAttribute('data-recordid') !== recordId) {
+          throw new Error('Hasta listesi değişti. PC ekranını kontrol et.');
+        }
+        const current = readOutpatientEncounter(doc);
+        const selection = selectedRows();
+        if (selection.length !== 1 || selection[0] !== target || !current || current.value === previous.value ||
+            maskOver(current.field) || patientListCovered(grid)) {
+          stableValue = null;
+          return false;
+        }
+        if (stableValue !== current.value) {
+          stableValue = current.value;
+          stableSince = Date.now();
+        }
+        return Date.now() - stableSince >= 250;
+      }, 'Hasta seçimi doğrulanamadı. Tekrar basmadan önce Fonet’i kontrol et.');
+      return { ok: true, message: direction < 0 ? 'Önceki hasta Fonet’te açıldı.' : 'Sonraki hasta Fonet’te açıldı.' };
+    } finally {
+      shortcutBusy = false;
+    }
+  };
+
+  const refreshOutpatientPatients = async (report = reportLocalError) => {
+    if (outpatientListRefreshing || shortcutBusy || outpatientRunning || macroBatchActive ||
+        macroMenu || diagnosisMenu || macroMenuOpening || diagnosisMenuOpening ||
+        document.getElementById('form-teknik-panel')) return false;
+    const { contexts, outpatientFound } = outpatientPatientGrids();
     if (!outpatientFound) {
       if (report !== reportLocalError) report('Poliklinik ekranını aç.');
       return;
@@ -3424,6 +3487,9 @@
       if (cmd === 'alt6') {
         if (await toggleDiagnosisMenu(report) === false) return busy;
         return { ok: true, message: diagnosisMenu ? 'Tanı Menüsü (Alt+6) açıldı' : 'Tanı Menüsü (Alt+6) kapatıldı' };
+      }
+      if (cmd === 'patient_prev' || cmd === 'patient_next') {
+        return await navigateOutpatientPatient(cmd === 'patient_prev' ? -1 : 1);
       }
       if (cmd === 'shift2') {
         if (await refreshOutpatientPatients(report) === false) return busy;
