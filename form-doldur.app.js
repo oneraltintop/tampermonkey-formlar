@@ -1,4 +1,4 @@
-// Form Doldur uygulaması — sürüm 3.6.93
+// Form Doldur uygulaması — sürüm 3.6.94
 (() => {
   'use strict';
   if (!['http:', 'https:'].includes(location.protocol)) return;
@@ -696,10 +696,18 @@
       }
       const rect = target.getBoundingClientRect();
       loading ||= !dialogsOnly && [...doc.querySelectorAll('.x-mask')].some(mask => {
-        if (!shown(mask)) return false;
+        if (!shown(mask) || doc.defaultView.getComputedStyle(mask).pointerEvents === 'none') return false;
         const box = mask.getBoundingClientRect();
-        return box.left < rect.right && box.right > rect.left &&
-          box.top < rect.bottom && box.bottom > rect.top;
+        const left = Math.max(box.left, rect.left, 0);
+        const top = Math.max(box.top, rect.top, 0);
+        const right = Math.min(box.right, rect.right, doc.defaultView.innerWidth);
+        const bottom = Math.min(box.bottom, rect.bottom, doc.defaultView.innerHeight);
+        if (left >= right || top >= bottom) return false;
+        const layers = doc.elementsFromPoint?.((left + right) / 2, (top + bottom) / 2) || [];
+        const controlIndex = layers.findIndex(element => target.contains(element));
+        const maskIndex = layers.findIndex(element => mask.contains(element));
+        // Geometri çakışsa da kontrol maskenin üstündeyse maske bu kontrolü kapatmıyor.
+        return controlIndex < 0 || (maskIndex >= 0 && maskIndex <= controlIndex);
       });
       target = doc.defaultView.frameElement;
     }
