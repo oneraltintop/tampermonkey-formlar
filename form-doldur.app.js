@@ -1,4 +1,4 @@
-// Form Doldur uygulaması — sürüm 3.6.99
+// Form Doldur uygulaması — sürüm 3.6.100
 (() => {
   'use strict';
   if (!['http:', 'https:'].includes(location.protocol)) return;
@@ -401,7 +401,7 @@
       if (result) return result;
       await pause(100);
     }
-    throw new Error(message);
+    throw new Error(typeof message === 'function' ? message() : message);
   };
   let activeFields = null;
   const findField = (doc, step) => {
@@ -2666,26 +2666,37 @@
       if (targets.length === 1 && old?.code === targetCodes[0]) { closeDiagnosisMenu(); return; }
       const expected = expectedDiagnosisCodes(initial, targetCodes, oldIndex);
       closeDiagnosisMenu();
+      let reason = 'Tanı tablosu düzenlemeye hazır değil.';
       const form = await waitUntil(() => {
         assertDiagnosisPatient(context);
         const fields = [...context.root.querySelectorAll('input[name="pol.triaj"]')].filter(shown);
         if (fields.length === 1 && fields[0] === context.anchor) return { field: fields[0] };
-        if (fields.length || !context.encounter ||
-            [...context.doc.querySelectorAll('.x-message-box,[role="alertdialog"],[aria-modal="true"]')]
-              .some(dialog => !dialog.contains(context.root) && shown(dialog))) return null;
+        if (fields.length) { reason = 'Fonet’te farklı veya birden fazla triaj alanı görünüyor.'; return null; }
+        const dialogs = context.doc.querySelectorAll('.x-message-box,[role="alertdialog"],[aria-modal="true"]');
+        if ([...dialogs].some(dialog => !dialog.contains(context.root) && shown(dialog))) {
+          reason = 'Fonet’te açık uyarıyı kontrol et.';
+          return null;
+        }
         const current = readOutpatientEncounter(context.doc);
-        if (!current || current.field !== context.encounter.field ||
-            current.value !== context.encounter.value || maskOver(current.field)) return null;
+        if (!context.encounter || !current || current.field !== context.encounter.field ||
+            current.value !== context.encounter.value) {
+          reason = 'Açık başvurunun işlem numarası doğrulanamadı. Hastayı Fonet’te yeniden seçip Tanı menüsünü aç.';
+          return null;
+        }
         let addButton;
         try {
           addButton = diagnosisGridAction(diagnosisGridInfo(context.root).grid, 'ekle');
-        } catch (_) {
+        } catch (error) {
+          reason = error.message;
           return null;
         }
-        if (maskOver(addButton)) return null;
+        if (maskOver(addButton) || maskOver(current.field)) {
+          reason = 'Tanı tablosu veya açık başvuru hâlâ yükleniyor.';
+          return null;
+        }
         context.requireEncounter = true;
         return { field: null };
-      }, 'Tanı tablosu düzenlemeye hazır değil. Fonet’te Muayene Bilgileri ve Ekle düğmesini kontrol et.');
+      }, () => reason);
       assertDiagnosisPatient(context);
       if (diagnosisSignature(diagnosisPatientRows(context.root)) !== context.diagnosisSnapshot) {
         throw new Error('Beklerken tanı listesi değişti. Tanı menüsünü yeniden aç.');
