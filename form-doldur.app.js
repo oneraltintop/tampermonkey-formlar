@@ -1,4 +1,4 @@
-// Form Doldur uygulaması — sürüm 3.6.95
+// Form Doldur uygulaması — sürüm 3.6.96
 (() => {
   'use strict';
   if (!['http:', 'https:'].includes(location.protocol)) return;
@@ -3243,11 +3243,19 @@
     const selected = selectedRows();
     const previous = readOutpatientEncounter(doc);
     const rows = listRows();
+    if (!rows.length) throw new Error('Açık Poliklinik listesinde hasta yok.');
+    const atEnd = direction === 'last';
     const index = selected.length === 1 ? rows.indexOf(selected[0]) : -1;
-    if (index < 0 || !previous) throw new Error('Önce İlk Hasta’ya bas veya Fonet’te bir hasta seç.');
-    const nextIndex = index + direction;
+    if (!atEnd && (index < 0 || !previous)) {
+      throw new Error('Önce İlk Hasta veya Son Hasta düğmesine bas ya da Fonet’te bir hasta seç.');
+    }
+    if (atEnd && selected.length > 1) throw new Error('Fonet’te tek bir hasta seçili olmalı.');
+    const nextIndex = atEnd ? rows.length - 1 : index + direction;
     const target = rows[nextIndex];
     if (!target) throw new Error(direction < 0 ? 'Açık listenin ilk hastasındasın.' : 'Açık listenin son hastasındasın.');
+    if (atEnd && index === nextIndex && previous && !maskOver(previous.field)) {
+      return { ok: true, message: 'Açık listenin son hastası zaten seçili.' };
+    }
     const rowText = target.textContent;
     const recordId = target.getAttribute('data-recordid');
     shortcutBusy = true;
@@ -3263,7 +3271,8 @@
         }
         const current = readOutpatientEncounter(doc);
         const selection = selectedRows();
-        if (selection.length !== 1 || selection[0] !== target || !current || current.value === previous.value ||
+        if (selection.length !== 1 || selection[0] !== target || !current ||
+            (index !== nextIndex && current.value === previous?.value) ||
             maskOver(current.field) || patientListCovered(grid)) {
           stableValue = null;
           return false;
@@ -3274,7 +3283,9 @@
         }
         return Date.now() - stableSince >= 250;
       }, 'Hasta seçimi doğrulanamadı. Tekrar basmadan önce Fonet’i kontrol et.');
-      return { ok: true, message: direction < 0 ? 'Önceki hasta Fonet’te açıldı.' : 'Sonraki hasta Fonet’te açıldı.' };
+      const message = atEnd ? 'Açık listenin son hastası Fonet’te açıldı.' :
+        direction < 0 ? 'Önceki hasta Fonet’te açıldı.' : 'Sonraki hasta Fonet’te açıldı.';
+      return { ok: true, message };
     } finally {
       shortcutBusy = false;
     }
@@ -3488,6 +3499,7 @@
         if (await toggleDiagnosisMenu(report) === false) return busy;
         return { ok: true, message: diagnosisMenu ? 'Tanı Menüsü (Alt+6) açıldı' : 'Tanı Menüsü (Alt+6) kapatıldı' };
       }
+      if (cmd === 'patient_last') return await navigateOutpatientPatient('last');
       if (cmd === 'patient_prev' || cmd === 'patient_next') {
         return await navigateOutpatientPatient(cmd === 'patient_prev' ? -1 : 1);
       }
