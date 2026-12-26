@@ -1,4 +1,4 @@
-// Form Doldur uygulaması — sürüm 3.6.100
+// Form Doldur uygulaması — sürüm 3.6.101
 (() => {
   'use strict';
   if (!['http:', 'https:'].includes(location.protocol)) return;
@@ -3386,11 +3386,17 @@
       if (!view || watched.has(view)) continue;
       watched.add(view);
       const ctrlTap = createModifierTapHandler('Control', () => focusIdentity());
-      const shiftTap = createModifierTapHandler('Shift', () => void refreshOutpatientPatients(), 750);
+      const shiftTap = createModifierTapHandler('Shift', () => {
+        if (registrationOpen()) {
+          if (typeof requestOutpatientShift === 'function') void requestOutpatientShift();
+          return;
+        }
+        void refreshOutpatientPatients();
+      }, 750);
       view.addEventListener('keyup', event => {
         pressedShortcuts.clear();
         ctrlTap.keyup(event);
-        shiftTap.keyup(event);
+        if (event.isTrusted) shiftTap.keyup(event);
       }, true);
       view.addEventListener('blur', event => {
         pressedShortcuts.clear();
@@ -3434,7 +3440,7 @@
           return;
         }
         ctrlTap.keydown(event);
-        shiftTap.keydown(event);
+        if (event.isTrusted) shiftTap.keydown(event);
         if (handleQuickLauncherKey(event)) return;
         if (handleDiagnosisMenuKey(event)) return;
         if (!quickLauncher?.isConnected && !macroMenu?.isConnected && !diagnosisMenu?.isConnected) {

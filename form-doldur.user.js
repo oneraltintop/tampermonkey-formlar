@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Form Doldur
 // @namespace    local.atv.form
-// @version      3.5.1
+// @version      3.5.2
 // @description  Hasta kayıt ekranında pencere kapatma kodunu GitHub'dan yükler.
 // @match        *://hbys.aydinism.gov.tr/hbys-web/desktop/desktop.html*
 // @updateURL    https://raw.githubusercontent.com/oneraltintop/tampermonkey-formlar/main/form-doldur.user.js
@@ -118,6 +118,32 @@
         onabort: reject
       });
     });
+  }
+
+  let outpatientShiftPending = false;
+  async function requestOutpatientShift() {
+    if (outpatientShiftPending || pairing?.receiver !== 'registration') return;
+    outpatientShiftPending = true;
+    try {
+      const created = await kumandaRequest('POST', '/api/command', { cmd: 'shift2' });
+      if (typeof created.id !== 'string' || !created.id) throw new Error('Komut yanıtı alınamadı.');
+      const deadline = Date.now() + 26000;
+      while (Date.now() < deadline) {
+        await new Promise(resolve => setTimeout(resolve, 700));
+        const result = await kumandaRequest('GET', '/api/status/' + encodeURIComponent(created.id));
+        if (result.state === 'completed') return;
+        if (result.state === 'failed' || result.state === 'expired') {
+          alert(result.message || 'Poliklinik Çift Shift işlemi tamamlanamadı.');
+          return;
+        }
+      }
+      alert('Çift Shift sonucu doğrulanamadı. Tekrar basmadan önce Poliklinik ekranını kontrol et.');
+    } catch (error) {
+      alert(error?.message === 'HTTP 409' ? 'Poliklinik alıcısı bağlı değil.' :
+        'Çift Shift sonucu alınamadı. Tekrar basmadan önce Poliklinik ekranını kontrol et.');
+    } finally {
+      outpatientShiftPending = false;
+    }
   }
 
   async function executeIdentity(execute, payload) {
@@ -242,12 +268,12 @@
       return;
     }
     try {
-      const execute = new Function('formDoldurSettings',
+      const execute = new Function('formDoldurSettings', 'requestOutpatientShift',
         loaded.source + '\nreturn window.hbysKumandaExecute;\n//# sourceURL=form-doldur.app.js'
-      )(doctorSettings);
+      )(doctorSettings, pairing?.receiver === 'registration' ? requestOutpatientShift : null);
       const marker = document.getElementById('a101-form-doldur');
       if (!marker) throw new Error('Bu sayfa için Form Doldur başlatılamadı.');
-      marker.title = 'Yükleyici 3.5.1 · Uygulama ' + loaded.version +
+      marker.title = 'Yükleyici 3.5.2 · Uygulama ' + loaded.version +
         ' · ' + ((Date.now() - start) / 1000).toFixed(1) + ' sn';
       status.remove();
       if (pairing && typeof execute === 'function') void runKumanda(execute);
