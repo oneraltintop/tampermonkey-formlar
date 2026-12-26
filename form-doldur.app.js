@@ -1,4 +1,4 @@
-// Form Doldur uygulaması — sürüm 3.6.92
+// Form Doldur uygulaması — sürüm 3.6.93
 (() => {
   'use strict';
   if (!['http:', 'https:'].includes(location.protocol)) return;
@@ -685,7 +685,7 @@
       if (!tagged) document.title = f8Tag + document.title;
     } else if (tagged) document.title = document.title.slice(f8Tag.length);
   };
-  const registrationBlock = input => {
+  const registrationBlock = (input, dialogsOnly = false) => {
     let target = input;
     let loading = false;
     while (target) {
@@ -695,7 +695,7 @@
         return 'Hasta Kabul’de açık uyarıyı kapatıp tekrar dene.';
       }
       const rect = target.getBoundingClientRect();
-      loading ||= [...doc.querySelectorAll('.x-mask')].some(mask => {
+      loading ||= !dialogsOnly && [...doc.querySelectorAll('.x-mask')].some(mask => {
         if (!shown(mask)) return false;
         const box = mask.getBoundingClientRect();
         return box.left < rect.right && box.right > rect.left &&
@@ -708,36 +708,7 @@
   const registrationBlockMessage = block => block === 'loading' ?
     'Hasta Kabul yükleniyor. Yükleme bitince tekrar dene.' : block;
 
-  const runRemoteRegistration = async action => {
-    if (shortcutBusy) return { ok: false, message: 'Hasta Kabul’de başka bir işlem sürüyor.' };
-    const fields = identityFields(true, true);
-    if (fields.size !== 1) return action();
-    const [input] = fields;
-    const deadline = Date.now() + 2500;
-    while (true) {
-      const current = identityFields(true, true);
-      if (shortcutBusy || current.size !== 1 || !current.has(input)) {
-        return { ok: false, message: 'Beklerken Hasta Kabul ekranı değişti. Tekrar dene.' };
-      }
-      const block = registrationBlock(input);
-      if (!block) return action();
-      if (block !== 'loading' || Date.now() >= deadline) {
-        return { ok: false, message: registrationBlockMessage(block) };
-      }
-      await pause(100);
-    }
-  };
-
-  const startRegistration = (allowBackground = false) => {
-    if (shortcutBusy) return { ok: false, message: 'Hasta Kabul’de başka bir işlem sürüyor.' };
-    const foreground = document.hasFocus();
-    const fields = identityFields(true, true);
-    if (fields.size !== 1) return { ok: false, message: 'Tek bir Hasta Kabul ekranı açık olmalı.' };
-    if (!allowBackground && !foreground) return { ok: false, message: 'Hasta Kabul ekranını bilgisayarda öne getir.' };
-    const [identityField] = fields;
-    const doc = identityField.ownerDocument;
-    const block = registrationBlock(identityField);
-    if (block) return { ok: false, message: registrationBlockMessage(block) };
+  const newRegistrationButtons = doc => {
     const buttons = new Set();
     const newRegistrationLabel = /^(?:(?:\[f7\]|\(f7\)|f7)\s*)?yeni\s+kayıt(?:\s*(?:\[f7\]|\(f7\)|f7))?$/u;
     for (const element of doc.querySelectorAll('.x-btn,button,[role="button"],input[type="button"]')) {
@@ -748,6 +719,42 @@
         buttons.add(element.closest('.x-btn') || element);
       }
     }
+    return buttons;
+  };
+
+  const runRemoteRegistration = async (action, forF7 = false) => {
+    if (shortcutBusy) return { ok: false, message: 'Hasta Kabul’de başka bir işlem sürüyor.' };
+    const fields = identityFields(true, true);
+    if (fields.size !== 1) return action();
+    const [input] = fields;
+    const deadline = Date.now() + 2500;
+    while (true) {
+      const current = identityFields(true, true);
+      if (shortcutBusy || current.size !== 1 || !current.has(input)) {
+        return { ok: false, message: 'Beklerken Hasta Kabul ekranı değişti. Tekrar dene.' };
+      }
+      const buttons = forF7 ? newRegistrationButtons(input.ownerDocument) : null;
+      const button = buttons?.size === 1 ? [...buttons][0] : null;
+      const block = registrationBlock(input, Boolean(button)) || (button && registrationBlock(button));
+      if (!block) return action();
+      if (block !== 'loading' || Date.now() >= deadline) {
+        return { ok: false, message: registrationBlockMessage(block) };
+      }
+      await pause(100);
+    }
+  };
+
+  const startRegistration = (allowBackground = false, forF7 = false) => {
+    if (shortcutBusy) return { ok: false, message: 'Hasta Kabul’de başka bir işlem sürüyor.' };
+    const foreground = document.hasFocus();
+    const fields = identityFields(true, true);
+    if (fields.size !== 1) return { ok: false, message: 'Tek bir Hasta Kabul ekranı açık olmalı.' };
+    if (!allowBackground && !foreground) return { ok: false, message: 'Hasta Kabul ekranını bilgisayarda öne getir.' };
+    const [identityField] = fields;
+    const doc = identityField.ownerDocument;
+    const buttons = newRegistrationButtons(doc);
+    const block = registrationBlock(identityField, forF7 && buttons.size === 1);
+    if (block) return { ok: false, message: registrationBlockMessage(block) };
     if (buttons.size > 1) return { ok: false, message: 'Birden fazla Yeni Kayıt düğmesi bulundu.' };
     if (buttons.size === 1) {
       const [button] = buttons;
@@ -3426,7 +3433,8 @@
           return { ok: true, message: 'Kimlik No yazıldı ve Enter gönderildi.' };
         });
       }
-      if (cmd === 'f7' || cmd === 'f8') return await runRemoteRegistration(() => startRegistration(true));
+      if (cmd === 'f7') return await runRemoteRegistration(() => startRegistration(true, true), true);
+      if (cmd === 'f8') return await runRemoteRegistration(() => startRegistration(true));
       if (cmd === 'macro') {
         if (shortcutBusy || outpatientRunning || macroBatchActive) {
           return { ok: false, message: 'PC ekranında başka işlem sürüyor.' };
