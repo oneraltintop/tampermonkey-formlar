@@ -1,4 +1,4 @@
-// Form Doldur uygulaması — sürüm 3.6.96
+// Form Doldur uygulaması — sürüm 3.6.97
 (() => {
   'use strict';
   if (!['http:', 'https:'].includes(location.protocol)) return;
@@ -3244,17 +3244,20 @@
     const previous = readOutpatientEncounter(doc);
     const rows = listRows();
     if (!rows.length) throw new Error('Açık Poliklinik listesinde hasta yok.');
+    const atStart = direction === 'first';
     const atEnd = direction === 'last';
+    const selectEdge = atStart || atEnd;
+    const edgeLabel = atStart ? 'ilk' : 'son';
     const index = selected.length === 1 ? rows.indexOf(selected[0]) : -1;
-    if (!atEnd && (index < 0 || !previous)) {
+    if (!selectEdge && (index < 0 || !previous)) {
       throw new Error('Önce İlk Hasta veya Son Hasta düğmesine bas ya da Fonet’te bir hasta seç.');
     }
-    if (atEnd && selected.length > 1) throw new Error('Fonet’te tek bir hasta seçili olmalı.');
-    const nextIndex = atEnd ? rows.length - 1 : index + direction;
+    if (selectEdge && selected.length > 1) throw new Error('Fonet’te tek bir hasta seçili olmalı.');
+    const nextIndex = atStart ? 0 : atEnd ? rows.length - 1 : index + direction;
     const target = rows[nextIndex];
     if (!target) throw new Error(direction < 0 ? 'Açık listenin ilk hastasındasın.' : 'Açık listenin son hastasındasın.');
-    if (atEnd && index === nextIndex && previous && !maskOver(previous.field)) {
-      return { ok: true, message: 'Açık listenin son hastası zaten seçili.' };
+    if (selectEdge && index === nextIndex && previous && !maskOver(previous.field)) {
+      return { ok: true, message: 'Açık listenin ' + edgeLabel + ' hastası zaten seçili.' };
     }
     const rowText = target.textContent;
     const recordId = target.getAttribute('data-recordid');
@@ -3283,7 +3286,7 @@
         }
         return Date.now() - stableSince >= 250;
       }, 'Hasta seçimi doğrulanamadı. Tekrar basmadan önce Fonet’i kontrol et.');
-      const message = atEnd ? 'Açık listenin son hastası Fonet’te açıldı.' :
+      const message = selectEdge ? 'Açık listenin ' + edgeLabel + ' hastası Fonet’te açıldı.' :
         direction < 0 ? 'Önceki hasta Fonet’te açıldı.' : 'Sonraki hasta Fonet’te açıldı.';
       return { ok: true, message };
     } finally {
@@ -3499,6 +3502,7 @@
         if (await toggleDiagnosisMenu(report) === false) return busy;
         return { ok: true, message: diagnosisMenu ? 'Tanı Menüsü (Alt+6) açıldı' : 'Tanı Menüsü (Alt+6) kapatıldı' };
       }
+      if (cmd === 'patient_first') return await navigateOutpatientPatient('first');
       if (cmd === 'patient_last') return await navigateOutpatientPatient('last');
       if (cmd === 'patient_prev' || cmd === 'patient_next') {
         return await navigateOutpatientPatient(cmd === 'patient_prev' ? -1 : 1);
